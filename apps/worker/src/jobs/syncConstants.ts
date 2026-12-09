@@ -7,8 +7,34 @@ const BASE = 'https://raw.githubusercontent.com/odota/dotaconstants/master/build
 
 interface DcHero { id: number; name: string; localized_name: string; primary_attr: string; attack_type: string; roles: string[]; img?: string; icon?: string }
 interface DcHeroAbilities { abilities: string[]; talents: { name: string; level: number }[]; facets?: { id: number; name: string; title?: string; description?: string; deprecated?: string | boolean }[] }
-interface DcAbility { dname?: string; img?: string }
-interface DcItem { id: number; dname?: string; cost?: number | null; qual?: string; components?: string[] | null; img?: string }
+interface DcAbility {
+  dname?: string; img?: string; desc?: string; behavior?: string | string[]; dmg_type?: string; bkbpierce?: string;
+  cd?: string | string[]; mc?: string | string[]; attrib?: { header?: string; key: string; value: string | string[]; generated?: boolean }[];
+}
+interface DcItem {
+  id: number; dname?: string; cost?: number | null; qual?: string; components?: string[] | null; img?: string;
+  abilities?: { type: string; title: string; description: string }[]; cd?: number | false; mc?: number | false; notes?: string;
+}
+
+const joinVals = (v: string | string[] | undefined) => (Array.isArray(v) ? v.join('/') : v) || null;
+
+/** The parts of an ability the guide writer needs: what it does and its main numbers. */
+function abilityInfo(a: DcAbility | undefined) {
+  if (!a?.desc) return null;
+  return {
+    desc: a.desc, behavior: joinVals(a.behavior), dmgType: a.dmg_type ?? null, bkbPierce: a.bkbpierce ?? null,
+    cd: joinVals(a.cd), mana: joinVals(a.mc),
+    values: (a.attrib ?? []).filter((x) => x.header && !x.generated).slice(0, 8).map((x) => `${x.header} ${joinVals(x.value)}`),
+  };
+}
+
+function itemInfo(it: DcItem) {
+  if (!it.abilities?.length) return null;
+  return {
+    effects: it.abilities.map((x) => `${x.type} ${x.title}: ${x.description.replace(/\s+/g, ' ').trim()}`),
+    cd: it.cd || null, mana: it.mc || null, notes: it.notes || null,
+  };
+}
 
 /** Upsert helper: on conflict, overwrite every column except the key(s). */
 function excludedSet(cols: string[]) {
@@ -51,6 +77,7 @@ export async function syncConstants(db: Db) {
       dname: abilityJson[name]?.dname ?? null,
       isTalent: name.startsWith('special_bonus'),
       img: abilityJson[name]?.img ?? null,
+      info: abilityInfo(abilityJson[name]),
       updatedAt: new Date(),
     }));
   const abilityIdByName = new Map(abilityRows.map((a) => [a.name, a.id]));
@@ -86,6 +113,7 @@ export async function syncConstants(db: Db) {
     components: it.components ?? null,
     isRecipe: name.startsWith('recipe_'),
     img: it.img ?? null,
+    info: itemInfo(it),
     updatedAt: new Date(),
   }));
 
@@ -98,7 +126,7 @@ export async function syncConstants(db: Db) {
       target: heroes.id, set: excludedSet(['name', 'slug', 'localizedName', 'primaryAttr', 'attackType', 'roles', 'img', 'icon', 'updatedAt']),
     });
     await chunked(abilityRows, 1000, (c) => tx.insert(abilities).values(c).onConflictDoUpdate({
-      target: abilities.id, set: excludedSet(['name', 'dname', 'isTalent', 'img', 'updatedAt']),
+      target: abilities.id, set: excludedSet(['name', 'dname', 'isTalent', 'img', 'info', 'updatedAt']),
     }));
     // Hero ↔ ability links are fully derived, so replace them.
     await tx.delete(heroAbilities);
@@ -107,7 +135,7 @@ export async function syncConstants(db: Db) {
       target: [heroFacets.heroId, heroFacets.facetId], set: excludedSet(['name', 'title', 'description', 'deprecated', 'updatedAt']),
     });
     await chunked(itemRows, 1000, (c) => tx.insert(items).values(c).onConflictDoUpdate({
-      target: items.id, set: excludedSet(['name', 'dname', 'cost', 'qual', 'components', 'isRecipe', 'img', 'updatedAt']),
+      target: items.id, set: excludedSet(['name', 'dname', 'cost', 'qual', 'components', 'isRecipe', 'img', 'info', 'updatedAt']),
     }));
     await tx.insert(clusters).values(clusterRows).onConflictDoUpdate({
       target: clusters.id, set: excludedSet(['regionId', 'regionName', 'isEu']),

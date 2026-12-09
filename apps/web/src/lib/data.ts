@@ -1,6 +1,6 @@
 import 'server-only';
-import { abilities, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroPair, guides, heroes, items, patchChanges, patches } from '@dm/db';
-import { shrink, type GuideData, type RankGroup } from '@dm/shared';
+import { abilities, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroPair, guides, guideWriteups, heroAbilities, heroes, items, patchChanges, patches } from '@dm/db';
+import { shrink, type GuideData, type GuideWriteup, type RankGroup } from '@dm/shared';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { cache } from 'react';
 import { db } from './db';
@@ -30,6 +30,19 @@ export async function abilityMap(ids: number[]) {
   const rows = await db.select({ id: abilities.id, name: abilities.name, dname: abilities.dname, img: abilities.img, isTalent: abilities.isTalent })
     .from(abilities).where(inArray(abilities.id, ids));
   return new Map(rows.map((a) => [a.id, a]));
+}
+
+/** The LLM-written text for one guide, or null when none has been written yet. */
+export async function guideWriteup(patch: string, grp: RankGroup, heroId: number, position: number) {
+  const [w] = await db.select().from(guideWriteups).where(and(eq(guideWriteups.patch, patch), eq(guideWriteups.grp, grp), eq(guideWriteups.heroId, heroId), eq(guideWriteups.position, position)));
+  return w ? { ...w, writeup: w.writeup as GuideWriteup } : null;
+}
+
+/** A hero's own abilities (not talents), for matching names in written text to icons. */
+export async function heroAbilityList(heroId: number) {
+  return db.select({ id: abilities.id, name: abilities.name, dname: abilities.dname, img: abilities.img })
+    .from(heroAbilities).innerJoin(abilities, eq(abilities.id, heroAbilities.abilityId))
+    .where(and(eq(heroAbilities.heroId, heroId), eq(heroAbilities.kind, 'ability')));
 }
 
 export async function groupTotals(patch: string, grp: RankGroup) {

@@ -3,3 +3,4 @@ export * from './rankGroups.ts';
 export * from './itemSlots.ts';
 export * from './stats.ts';
 export * from './guide.ts';
+export * from './writeup.ts';

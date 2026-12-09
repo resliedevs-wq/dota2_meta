@@ -7,7 +7,8 @@ import { ItemCompare } from '@/components/charts/item-compare';
 import { cdn } from '@/lib/format';
 import { TrendCharts } from '@/components/charts/trend-charts';
 import { bigNameComparison, MIN_BIG_GAMES, MIN_BIG_PLAYERS } from '@/lib/bigNames';
-import { abilityMap, currentPatch, guidesForHero, heroBySlug, heroMap, heroPatchChanges, heroTrend, itemMap, recentPatchMarks } from '@/lib/data';
+import { abilityMap, currentPatch, guidesForHero, guideWriteup, heroAbilityList, heroBySlug, heroMap, heroPatchChanges, heroTrend, itemMap, recentPatchMarks } from '@/lib/data';
+import { Writeup } from '@/components/writeup';
 import { groupLabel, mmss, parseGroup, parsePosition, pct, positionLabel, signedPct, wrClass } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -37,8 +38,9 @@ export default async function HeroPage({ params, searchParams }: Props) {
     ...(g.skills.top?.build ?? []), ...g.skills.alternatives.flatMap((b) => b.build),
     ...g.skills.maxOrder.map((m) => m.abilityId), ...g.skills.talents.flatMap((t) => t.options.map((o) => o.abilityId)),
   ] : [];
-  const [changes, trend, patchMarks, comparison] = await Promise.all([
+  const [changes, trend, patchMarks, comparison, written, ownAbilities] = await Promise.all([
     heroPatchChanges(hero.id, patch), heroTrend(hero.id, grp, requestedPos), recentPatchMarks(), bigNameComparison(patch, requestedPos),
+    guide ? guideWriteup(patch, grp, hero.id, requestedPos) : null, heroAbilityList(hero.id),
   ]);
   const big = comparison.find((c) => c.heroId === hero.id);
   const bigEnough = !!big && big.big.games >= MIN_BIG_GAMES && big.big.players >= MIN_BIG_PLAYERS;
@@ -76,12 +78,15 @@ export default async function HeroPage({ params, searchParams }: Props) {
             <Tile label="Games" value={g.games.toLocaleString('en')} hint={guide!.lowSample ? 'Small sample' : undefined} />
           </section>
 
-          <section className="rounded-lg border border-dashed border-line bg-panel p-4">
-            <div className="text-xs uppercase tracking-wide text-muted">Summary</div>
-            {guide!.summary
-              ? <p className="mt-1">{guide!.summary}</p>
-              : <p className="mt-1 italic text-muted">A written summary of this guide will appear here.</p>}
-          </section>
+          {written ? (
+            <Writeup w={written.writeup} model={written.model} createdAt={written.createdAt} sampleSize={written.sampleSize}
+              items={byName([...itemsById.values()].filter((i) => !i.name.startsWith('recipe_')))} abilities={byName(ownAbilities)} />
+          ) : (
+            <section className="rounded-lg border border-dashed border-line bg-panel p-4">
+              <div className="text-xs uppercase tracking-wide text-muted">How to play</div>
+              <p className="mt-1 italic text-muted">The written guide for this hero and position is queued and will appear here soon.</p>
+            </section>
+          )}
 
           <ItemsSection g={g} items={itemsById} />
           <SkillsSection g={g} abilities={abilities} />
@@ -128,6 +133,11 @@ export default async function HeroPage({ params, searchParams }: Props) {
       )}
     </div>
   );
+}
+
+/** Display name → row, for matching names in the written guide to icons. */
+function byName<T extends { name: string; dname: string | null; img: string | null }>(rows: T[]) {
+  return new Map(rows.filter((r) => r.dname).map((r) => [r.dname!, { name: r.name, dname: r.dname, img: r.img }]));
 }
 
 type ItemsById = Awaited<ReturnType<typeof itemMap>>;

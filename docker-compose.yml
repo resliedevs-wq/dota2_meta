@@ -25,12 +25,21 @@ services:
     restart: unless-stopped
     logging: *logging
     depends_on: { db: { condition: service_healthy } }
+    # Host network: the LLM gateway (magpie) is only reachable on loopback (the host firewall drops
+    # its port from docker bridges), so the worker talks to it — and to Postgres — via 127.0.0.1.
+    network_mode: host
     environment:
-      DATABASE_URL: postgres://dota:dota@db:5432/dota_meta
+      DATABASE_URL: postgres://dota:dota@127.0.0.1:5432/dota_meta
       STRATZ_TOKEN_FILE: /run/secrets/stratz_token
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
       OPENDOTA_DAILY_BUDGET: ${OPENDOTA_DAILY_BUDGET:-2000}
       RAW_KEEP_PATCHES: ${RAW_KEEP_PATCHES:-2}
+      # Guide text: OpenAI-compatible gateway on the host (magpie), key restricted to the writer model.
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://127.0.0.1:3425/v1}
+      LLM_MODEL: ${LLM_MODEL:-codex/gpt-6.2-sol}
+      LLM_API_KEY_FILE: /run/secrets/llm_key
+      WRITEUP_PER_RUN: ${WRITEUP_PER_RUN:-20}
+      WRITEUP_DAILY_LIMIT: ${WRITEUP_DAILY_LIMIT:-300}
     volumes: ["./secrets:/run/secrets:ro"]
 
   web:

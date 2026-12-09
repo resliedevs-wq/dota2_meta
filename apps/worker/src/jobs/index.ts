@@ -9,6 +9,7 @@ import { syncBigNames } from './syncBigNames.ts';
 import { planBackfill } from '../loops/backfill.ts';
 import { syncConstants } from './syncConstants.ts';
 import { watchdog } from './watchdog.ts';
+import { writeGuides } from '../writer/writeGuides.ts';
 
 export interface JobContext {
   trigger: (name: string) => Promise<void>;
@@ -46,6 +47,8 @@ export const jobs: JobDef[] = [
       return built;
     },
   },
+  // LLM guide text via the local magpie gateway; capped per run and per day (see writer/writeGuides.ts).
+  { name: 'write-guides', cron: '20,50 * * * *', run: (db) => writeGuides(db) },
   { name: 'watchdog', cron: '*/10 * * * *', run: (db) => watchdog(db) },
   { name: 'prune', cron: '40 3 * * *', run: (db) => prune(db) },
   // Runs at startup (no cron): plans the history backfill once; later runs are no-ops.

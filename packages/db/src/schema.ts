@@ -28,6 +28,8 @@ export const abilities = pgTable('abilities', {
   dname: text(),
   isTalent: boolean().notNull().default(false),
   img: text(),
+  /** Description, behavior, damage type, cooldown, mana cost and key values (dotaconstants), for the guide writer. */
+  info: jsonb(),
   updatedAt: updatedAt(),
 });
 
@@ -63,6 +65,8 @@ export const items = pgTable('items', {
   /** Set by ingestion when the item is seen in the neutral slot (dotaconstants has no flag for it). */
   isNeutral: boolean().notNull().default(false),
   img: text(),
+  /** Active/passive effects, cooldown and notes (dotaconstants), for the guide writer. */
+  info: jsonb(),
   updatedAt: updatedAt(),
 });
 
@@ -402,7 +406,21 @@ export const guides = pgTable('guides', {
   sampleSize: integer().notNull(),
   lowSample: boolean().notNull(),
   data: jsonb().notNull(),
-  /** LLM-written summary; null until the text generator exists (the site shows a placeholder). */
+  /** Unused: the LLM text lives in guide_writeups (kept so the guide rebuild never touches it). */
   summary: text(),
   generatedAt: ts().notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);
+
+/**
+ * LLM-written guide text. Kept apart from `guides` (rebuilt every 15 minutes) and rewritten only when
+ * the guide's key data changes (inputHash).
+ */
+export const guideWriteups = pgTable('guide_writeups', {
+  ...aggKey,
+  model: text().notNull(),
+  inputHash: text().notNull(),
+  /** Games behind the guide when it was written. */
+  sampleSize: integer().notNull(),
+  writeup: jsonb().notNull(),
+  createdAt: ts().notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);

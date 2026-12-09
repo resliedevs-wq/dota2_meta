@@ -8,7 +8,7 @@ facets, best/worst teammates and opponents), laning data and official patch trac
 **Status:** Phases 1–6 done: database, game-data sync, patch monitor, website shell, the
 match-collection pipeline, aggregation + guide generation every 15 minutes, the hero table and hero
 guide pages, charts (tier-list scatter, matchup heatmap, per-hero trends with patch markers), and
-operations (nightly backups, raw-data retention, a stall watchdog). Next: LLM-written summaries.
+operations (nightly backups, raw-data retention, a stall watchdog). Each guide also has LLM-written text (summary, item roadmap, skill route, combos).
 
 ## How match data flows
 
@@ -50,7 +50,25 @@ and both rank groups, then writes one guide per hero × position × rank group t
 - **Laning**: lane win rate and the easiest/hardest direct lane opponents.
 
 Positions get their own guide when ≥10% of the hero's games are played there. Guides below 200
-games (50 in Top 1000) are flagged as small samples. The written summary is a placeholder for now.
+games (50 in Top 1000) are flagged as small samples.
+
+## Written guides
+
+The `write-guides` job (at :20 and :50) sends each guide's data — abilities and item effects from
+dotaconstants, Aghanim's upgrades, the hero's patch changes, skill/talent/item stats, teammates and
+opponents — to an OpenAI-compatible gateway (local magpie, model `codex/gpt-6.2-sol`) and stores the
+structured answer in `guide_writeups`: a 2–3 sentence summary, an item roadmap (start, early/mid/late
+core, situational with triggers), a skill route (max order, value points, talents) and a basic plus
+optional advanced combo. Items or abilities the model names that aren't in the data are dropped.
+
+A guide is written once, then rewritten only when its key choices change (core items, skill build,
+talents) and the old text is over a day old. Limits: `WRITEUP_PER_RUN` (20), `WRITEUP_DAILY_LIMIT`
+(300); usage is in `sync_state` key `writer`. Preview the prompt for one guide with
+`pnpm --filter @dm/worker exec tsx src/writer/preview.ts <heroId> [position]`.
+
+The worker container uses host networking because the gateway listens on loopback only; it reads a
+gateway key restricted to the writer model from `secrets/llm_key`
+(`magpie gateway-key add dota2-meta-writer`, then `magpie gateway-key models <id> codex/gpt-6.2-sol`).
 
 ## Big names
 
