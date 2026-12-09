@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@dm/db": "workspace:*",
+    "@dm/infographic": "workspace:*",
     "@dm/shared": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pg-boss": "12.41.0",

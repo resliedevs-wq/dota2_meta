@@ -10,6 +10,7 @@ import { planBackfill } from '../loops/backfill.ts';
 import { syncConstants } from './syncConstants.ts';
 import { watchdog } from './watchdog.ts';
 import { writeGuides } from '../writer/writeGuides.ts';
+import { renderInfographics } from './renderInfographics.ts';
 
 export interface JobContext {
   trigger: (name: string) => Promise<void>;
@@ -48,7 +49,13 @@ export const jobs: JobDef[] = [
     },
   },
   // LLM guide text via the local magpie gateway; capped per run and per day (see writer/writeGuides.ts).
-  { name: 'write-guides', cron: '20,50 * * * *', run: (db) => writeGuides(db) },
+  // Then the infographics of new or rewritten guides (and all of them after an INFOGRAPHIC_VERSION bump).
+  {
+    name: 'write-guides',
+    cron: '20,50 * * * *',
+    run: async (db) => ({ ...(await writeGuides(db)), infographics: await renderInfographics(db) }),
+  },
+  { name: 'render-infographics', run: (db) => renderInfographics(db) },
   { name: 'watchdog', cron: '*/10 * * * *', run: (db) => watchdog(db) },
   { name: 'prune', cron: '40 3 * * *', run: (db) => prune(db) },
   // Runs at startup (no cron): plans the history backfill once; later runs are no-ops.

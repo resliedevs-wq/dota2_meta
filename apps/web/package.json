@@ -10,14 +10,13 @@
   },
   "dependencies": {
     "@dm/db": "workspace:*",
+    "@dm/infographic": "workspace:*",
     "@dm/shared": "workspace:*",
     "drizzle-orm": "0.45.4",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "satori": "0.63.2",
-    "server-only": "0.0.1",
-    "sharp": "0.35.6"
+    "server-only": "0.0.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",

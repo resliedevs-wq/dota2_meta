@@ -57,6 +57,13 @@
       "when": 1796820094509,
       "tag": "0007_amazing_miracleman",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796823648040,
+      "tag": "0008_lethal_the_phantom",
+      "breakpoints": true
     }
   ]
 }

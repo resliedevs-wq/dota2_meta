@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, serial, smallint, text, timestamp,
+  bigint, boolean, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, serial, smallint, text, timestamp,
 } from 'drizzle-orm/pg-core';
 
 // Column names are camelCase in TS and snake_case in Postgres (see `casing` in client.ts / drizzle.config.ts).
@@ -291,6 +291,7 @@ export const aggHero = pgTable('agg_hero', {
   bans: integer().notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);
 
+
 /** Games and wins by game length (5-minute buckets) — baseline for item win rates. */
 export const aggHeroDuration = pgTable('agg_hero_duration', {
   ...aggKey,
@@ -424,5 +425,22 @@ export const guideWriteups = pgTable('guide_writeups', {
   /** Games behind the guide when it was written. */
   sampleSize: integer().notNull(),
   writeup: jsonb().notNull(),
+  createdAt: ts().notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
+/** Rendered guide infographics (PNG), one per written guide; re-rendered when the text or renderer changes. */
+export const guideInfographics = pgTable('guide_infographics', {
+  ...aggKey,
+  /** guide_writeups.created_at of the text it shows. */
+  writeupAt: ts().notNull(),
+  /** Renderer version (INFOGRAPHIC_VERSION) it was made with. */
+  version: integer().notNull(),
+  png: bytea().notNull(),
+  width: integer().notNull(),
+  height: integer().notNull(),
+  /** Layout px past the right edge (0 = fits); > 0 means the image is cut off. */
+  overflow: integer().notNull(),
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);

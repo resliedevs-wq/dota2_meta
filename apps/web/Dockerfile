@@ -4,6 +4,7 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/db/package.json packages/db/
+COPY packages/infographic/package.json packages/infographic/
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile --filter "@dm/web..."
 COPY packages packages

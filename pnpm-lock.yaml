@@ -26,6 +26,9 @@ importers:
       '@dm/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@dm/infographic':
+        specifier: workspace:*
+        version: link:../../packages/infographic
       '@dm/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -41,15 +44,9 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
-      satori:
-        specifier: 0.63.2
-        version: 0.63.2
       server-only:
         specifier: 0.0.1
         version: 0.0.1
-      sharp:
-        specifier: 0.35.6
-        version: 0.35.6(@types/node@24.19.4)
     devDependencies:
       '@tailwindcss/postcss':
         specifier: 4.3.5
@@ -69,6 +66,9 @@ importers:
       '@dm/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@dm/infographic':
+        specifier: workspace:*
+        version: link:../../packages/infographic
       '@dm/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -97,6 +97,31 @@ importers:
       tsx:
         specifier: 4.23.15
         version: 4.23.15
+
+  packages/infographic:
+    dependencies:
+      '@dm/db':
+        specifier: workspace:*
+        version: link:../db
+      '@dm/shared':
+        specifier: workspace:*
+        version: link:../shared
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@opentelemetry/api@1.10.0)(pg@8.23.1)(postgres@3.4.9)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      satori:
+        specifier: 0.63.2
+        version: 0.63.2
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@24.19.4)
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
 
   packages/shared: {}
 
