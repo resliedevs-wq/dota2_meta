@@ -1,7 +1,7 @@
 import { HttpError, RateLimiter, sleep } from '../lib/rateLimit.ts';
 
 /**
- * OpenDota free tier: 60/min plus a daily quota per IP (reported in x-rate-limit-remaining-day, resets at
+ * OpenDota free tier: 60/min and 3,000/day per IP (remaining shown in x-rate-limit-remaining-day; resets at
  * 00:00 UTC). Calls are spaced 1.5 s (40/min) to stay clear of the minute limit.
  */
 export class OpenDotaClient {
