@@ -55,6 +55,23 @@ export function niceDomain(min: number, max: number, count = 5): [number, number
 export const linear = (d0: number, d1: number, r0: number, r1: number) => (v: number) =>
   d1 === d0 ? (r0 + r1) / 2 : r0 + ((v - d0) / (d1 - d0)) * (r1 - r0);
 
+/** False during server render and hydration, true after mount (for browser-only measurements). */
+export function useMounted() {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return mounted;
+}
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+/** Rendered width of a label in the page font (falls back to an estimate during SSR). */
+export function textWidth(text: string, size = 11, weight = 400, family?: string): number {
+  if (typeof document === 'undefined') return text.length * size * 0.58;
+  measureCtx ??= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return text.length * size * 0.58;
+  measureCtx.font = `${weight} ${size}px ${family ?? getComputedStyle(document.body).fontFamily}`;
+  return measureCtx.measureText(text).width;
+}
+
 export const pctTick = (v: number, step: number) => `${(v * 100).toFixed(step < 0.01 ? 1 : 0)}%`;
 
 /** Floating tooltip positioned inside a `relative` chart container; flips to stay inside it. */

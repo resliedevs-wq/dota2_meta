@@ -3,14 +3,13 @@
 import { expectedPairWinRate, pairAdvantage } from '@dm/shared';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { C, divergingScale, TipRow, Tooltip, useWidth } from './core';
+import { C, divergingScale, textWidth, TipRow, Tooltip, useMounted, useWidth } from './core';
 
 export interface MatrixHero { id: number; name: string; slug: string; img: string | undefined; winRate: number }
 
 /** Advantage (percentage points) at which the colour reaches its pole. */
 const SATURATE = 0.08;
-const LABEL_W = 116;
-const HEADER_H = 104;
+const FONT_FAMILY = 'ui-sans-serif, system-ui, sans-serif';
 const MIN_CELL = 8;
 
 /**
@@ -42,10 +41,19 @@ export function MatchupHeatmap({ heroes, games, wins, relation, query }: {
     return out;
   }, [heroes, games, wins, relation, n]);
 
-  const cell = Math.max(MIN_CELL, Math.floor((width - LABEL_W - 8) / Math.max(1, n)));
+  // Label space is sized to the longest hero name (row labels on the left, rotated column labels on
+  // top), so no blank gutter pushes the grid off-centre. Font follows cell size, so size it twice.
+  const mounted = useMounted();
+  const longest = useMemo(() => (size: number) => (mounted ? Math.max(0, ...heroes.map((h) => textWidth(h.name, size, 400, FONT_FAMILY))) : 6.2 * size * 1.0), [heroes, mounted]);
+  const fit = (lw: number) => Math.max(MIN_CELL, Math.floor((width - lw - 4) / Math.max(1, n)));
+  const cell = fit(Math.ceil(longest(Math.min(11, fit(Math.ceil(longest(11)) + 10)))) + 10);
   const font = Math.min(11, cell);
-  const cw = LABEL_W + n * cell + 8;
-  const ch = HEADER_H + n * cell + 4;
+  const labelW = Math.ceil(longest(font)) + 10;
+  const headerH = labelW;
+  const cw = labelW + n * cell + 4;
+  /** Left offset of the centred canvas inside its wrapper (for the tooltip). */
+  const offset = Math.max(0, Math.floor((width - cw) / 2));
+  const ch = headerH + n * cell + 4;
   const findIdx = useMemo(() => {
     const f = find.trim().toLowerCase();
     return f ? heroes.findIndex((h) => h.name.toLowerCase().startsWith(f)) : -1;
@@ -68,45 +76,45 @@ export function MatchupHeatmap({ heroes, games, wins, relation, query }: {
         const a = adv[r * n + c]!;
         if (Number.isNaN(a)) continue;
         ctx.fillStyle = color(a / SATURATE);
-        ctx.fillRect(LABEL_W + c * cell, HEADER_H + r * cell, cell - gap, cell - gap);
+        ctx.fillRect(labelW + c * cell, headerH + r * cell, cell - gap, cell - gap);
       }
     }
 
-    ctx.font = `${font}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.font = `${font}px ${FONT_FAMILY}`;
     ctx.textBaseline = 'middle';
     for (let i = 0; i < n; i++) {
       const strong = focus && (focus.r === i || focus.c === i);
       ctx.fillStyle = strong ? C.text : C.axis;
       ctx.textAlign = 'right';
-      ctx.fillText(heroes[i]!.name, LABEL_W - 6, HEADER_H + i * cell + (cell - 1) / 2, LABEL_W - 8);
+      ctx.fillText(heroes[i]!.name, labelW - 6, headerH + i * cell + (cell - 1) / 2, labelW - 8);
       ctx.save();
-      ctx.translate(LABEL_W + i * cell + (cell - 1) / 2, HEADER_H - 6);
+      ctx.translate(labelW + i * cell + (cell - 1) / 2, headerH - 6);
       ctx.rotate(-Math.PI / 2);
       ctx.textAlign = 'left';
-      ctx.fillText(heroes[i]!.name, 0, 0, HEADER_H - 8);
+      ctx.fillText(heroes[i]!.name, 0, 0, headerH - 8);
       ctx.restore();
     }
 
     if (focus) {
       ctx.strokeStyle = C.axis;
       ctx.lineWidth = 1;
-      ctx.strokeRect(LABEL_W - 0.5, HEADER_H + focus.r * cell - 0.5, n * cell, cell);
+      ctx.strokeRect(labelW - 0.5, headerH + focus.r * cell - 0.5, n * cell, cell);
       if (focus.c >= 0) {
-        ctx.strokeRect(LABEL_W + focus.c * cell - 0.5, HEADER_H - 0.5, cell, n * cell);
+        ctx.strokeRect(labelW + focus.c * cell - 0.5, headerH - 0.5, cell, n * cell);
         ctx.strokeStyle = C.text;
         ctx.lineWidth = 2;
-        ctx.strokeRect(LABEL_W + focus.c * cell - 1, HEADER_H + focus.r * cell - 1, cell + 1, cell + 1);
+        ctx.strokeRect(labelW + focus.c * cell - 1, headerH + focus.r * cell - 1, cell + 1, cell + 1);
       }
     }
-  }, [adv, n, cell, cw, ch, font, heroes, color, focus]);
+  }, [adv, n, cell, cw, ch, font, heroes, color, focus, labelW, headerH]);
 
   function cellAt(e: React.MouseEvent<HTMLCanvasElement>) {
     const box = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
-    const c = Math.floor((x - LABEL_W) / cell);
-    const r = Math.floor((y - HEADER_H) / cell);
-    if (x < LABEL_W && r >= 0 && r < n) return { r, c: -1 }; // row label
+    const c = Math.floor((x - labelW) / cell);
+    const r = Math.floor((y - headerH) / cell);
+    if (x < labelW && r >= 0 && r < n) return { r, c: -1 }; // row label
     if (r < 0 || r >= n || c < 0 || c >= n) return null;
     return { r, c };
   }
@@ -131,12 +139,12 @@ export function MatchupHeatmap({ heroes, games, wins, relation, query }: {
           className="ml-auto w-40 rounded-md border border-line bg-panel px-2 py-1 text-sm text-text placeholder:text-muted" />
       </div>
       <div ref={wrapRef} className="relative w-full overflow-x-auto">
-        <canvas ref={canvasRef} style={{ width: cw, height: ch, cursor: hover ? 'pointer' : 'default' }}
+        <canvas ref={canvasRef} style={{ display: 'block', margin: '0 auto', width: cw, height: ch, cursor: hover ? 'pointer' : 'default' }}
           role="img" aria-label={`${relation === 'enemy' ? 'Counter' : 'Synergy'} heatmap of ${n} heroes`}
           onPointerMove={(e) => setHover(cellAt(e))} onPointerLeave={() => setHover(null)}
           onClick={(e) => { const h = cellAt(e); if (h) router.push(`/heroes/${heroes[h.r]!.slug}${query}`); }} />
         {tip && (
-          <Tooltip x={LABEL_W + hover!.c * cell + cell} y={HEADER_H + hover!.r * cell} width={Math.max(width, cw)}>
+          <Tooltip x={offset + labelW + hover!.c * cell + cell} y={headerH + hover!.r * cell} width={Math.max(width, cw)}>
             <div className="mb-1.5 flex items-center gap-1.5 font-semibold">
               {tip.row.img && <img src={tip.row.img} alt="" className="h-5 w-9 rounded object-cover" />}
               <span>{tip.row.name}</span>

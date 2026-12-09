@@ -1,5 +1,5 @@
 import { patchChanges, patches } from '@dm/db';
-import { GUIDE_THRESHOLDS, wilsonLower } from '@dm/shared';
+import { lowSampleThreshold } from '@dm/shared';
 import { desc, eq, sql } from 'drizzle-orm';
 import Link from 'next/link';
 import { HeroImg } from '@/components/icons';
@@ -20,10 +20,11 @@ export default async function Home() {
     ? await Promise.all([heroStats(patch, 'divine_plus', 0), heroMap(), groupTotals(patch, 'divine_plus')])
     : [[], new Map(), null];
   const matches = totals?.matches ?? 0;
-  const enough = stats.filter((s) => s.games >= GUIDE_THRESHOLDS.divine_plus.minGames);
+  const minGames = lowSampleThreshold('divine_plus', matches);
+  const enough = stats.filter((s) => s.games >= minGames);
 
-  // Rank by the lower bound of the win rate, so a hero with few lucky games doesn't top the list.
-  const best = enough.toSorted((a, b) => wilsonLower(b.wins, b.games) - wilsonLower(a.wins, a.games)).slice(0, 15);
+  // Only heroes with enough games (the "few games" threshold), so a few lucky games can't top the list.
+  const best = enough.toSorted((a, b) => b.wins / b.games - a.wins / a.games).slice(0, 15);
   const picked = stats.toSorted((a, b) => b.allGames - a.allGames).slice(0, 15);
   const banned = stats.toSorted((a, b) => b.bans - a.bans).slice(0, 15);
 
@@ -70,7 +71,7 @@ export default async function Home() {
         {list('Most picked', picked, (s) => pct(s.allGames / Math.max(1, matches)))}
         {list('Most banned', banned, (s) => pct(s.bans / Math.max(1, matches)))}
       </section>
-      <p className="text-xs text-muted">Divine+ EU, current patch. “Highest win rate” only includes heroes with at least {GUIDE_THRESHOLDS.divine_plus.minGames} games and favours larger samples.</p>
+      <p className="text-xs text-muted">Divine+ EU, current patch. “Highest win rate” only includes heroes with at least {minGames} games.</p>
     </div>
   );
 }

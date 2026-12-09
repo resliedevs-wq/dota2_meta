@@ -1,9 +1,8 @@
 'use client';
 /* eslint-disable @next/next/no-img-element */
-import { wilsonLower } from '@dm/shared';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
-import { C, linear, niceDomain, niceTicks, pctTick, TipRow, Tooltip, useWidth } from './core';
+import { C, linear, niceDomain, niceTicks, pctTick, textWidth, TipRow, Tooltip, useMounted, useWidth } from './core';
 
 export interface TierPoint {
   heroId: number; slug: string; name: string; img: string | undefined;
@@ -13,16 +12,19 @@ export interface TierPoint {
 const M = { top: 28, right: 20, bottom: 40, left: 48 };
 const R = 5; // 10px markers
 const HIT = 24; // hover radius in px
+const LABEL_SIZE = 10.5;
 
-/** Win rate × pick rate scatter: one dot per hero, selected heroes named directly. */
+/** Win rate × pick rate scatter: one dot per hero, each named where its label fits. */
 export function TierScatter({ points, query, pickLabel }: { points: TierPoint[]; query: string; pickLabel: string }) {
   const router = useRouter();
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hideFew, setHideFew] = useState(() => points.filter((p) => !p.lowSample).length >= 10);
   const [hover, setHover] = useState<TierPoint | null>(null);
+  const mounted = useMounted();
 
   const shown = useMemo(() => points.filter((p) => !hideFew || !p.lowSample), [points, hideFew]);
-  const height = width < 520 ? 380 : 480;
+  // Tall enough that most dots have room for a name label.
+  const height = width < 520 ? 560 : 860;
   const iw = Math.max(10, width - M.left - M.right);
   const ih = height - M.top - M.bottom;
 
@@ -36,39 +38,40 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
   const xStep = (xTicks[1] ?? 1) - (xTicks[0] ?? 0);
   const yStep = (yTicks[1] ?? 1) - (yTicks[0] ?? 0);
 
-  // Direct labels for a few heroes worth naming: strongest / weakest (by confidence bound) and most picked.
+  // Every dot gets a name label where one fits. Heroes with more games are placed first, so when labels
+  // would collide (or cover another dot) it is the less-played hero's label that is dropped.
   const labels = useMemo(() => {
-    const solid = shown.filter((p) => !p.lowSample);
-    const pool = solid.length >= 6 ? solid : shown;
-    const byLower = pool.toSorted((a, b) => wilsonLower(b.wins, b.games) - wilsonLower(a.wins, a.games));
-    const upper = (p: TierPoint) => 1 - wilsonLower(p.games - p.wins, p.games);
-    const weakest = pool.toSorted((a, b) => upper(a) - upper(b));
-    const picked = [...byLower.slice(0, 4), ...weakest.slice(0, 3), ...pool.toSorted((a, b) => b.pickRate - a.pickRate).slice(0, 3)];
-    const wanted = [...new Map(picked.map((p) => [p.heroId, p])).values()];
+    if (!mounted) return []; // labels are measured in the browser
     const placed: { x: number; y: number; w: number; h: number; p: TierPoint | null; anchor: 'start' | 'end' }[] = [];
     // Keep clear of the "50% win rate" reference label.
     if (y0 < 0.5 && y1 > 0.5) placed.push({ x: iw - 84, y: sy(0.5) - 17, w: 84, h: 14, p: null, anchor: 'start' });
     const dots = shown.map((p) => ({ x: sx(p.pickRate), y: sy(p.winRate) }));
     const overlaps = (b: { x: number; y: number; w: number; h: number }) =>
+      b.x < 0 || b.x + b.w > iw || b.y < -M.top + 18 || b.y + b.h > ih ||
       placed.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y) ||
-      dots.some((d) => d.x > b.x - R && d.x < b.x + b.w + R && d.y > b.y - R && d.y < b.y + b.h + R) ||
-      b.x < 0 || b.x + b.w > iw || b.y < 0 || b.y + b.h > ih;
-    for (const p of wanted) {
+      dots.some((d) => d.x > b.x - R && d.x < b.x + b.w + R && d.y > b.y - R && d.y < b.y + b.h + R);
+    const h = LABEL_SIZE + 3;
+    for (const p of shown.toSorted((a, b) => b.games - a.games)) {
       const cx = sx(p.pickRate);
       const cy = sy(p.winRate);
-      const w = p.name.length * 6.4 + 4;
-      const h = 14;
+      const w = textWidth(p.name, LABEL_SIZE) + 2;
+      const g = R + 2;
       const candidates = [
-        { x: cx + R + 4, y: cy - h / 2, anchor: 'start' as const },
-        { x: cx - R - 4 - w, y: cy - h / 2, anchor: 'end' as const },
-        { x: cx - w / 2, y: cy - R - 4 - h, anchor: 'start' as const },
-        { x: cx - w / 2, y: cy + R + 4, anchor: 'start' as const },
+        { x: cx + g, y: cy - h / 2, anchor: 'start' as const },
+        { x: cx - g - w, y: cy - h / 2, anchor: 'end' as const },
+        { x: cx - w / 2, y: cy - g - h, anchor: 'start' as const },
+        { x: cx - w / 2, y: cy + g, anchor: 'start' as const },
+        { x: cx + g - 2, y: cy - g - h + 3, anchor: 'start' as const },
+        { x: cx + g - 2, y: cy + g - 3, anchor: 'start' as const },
+        { x: cx - g + 2 - w, y: cy - g - h + 3, anchor: 'end' as const },
+        { x: cx - g + 2 - w, y: cy + g - 3, anchor: 'end' as const },
       ];
       const spot = candidates.find((c) => !overlaps({ x: c.x, y: c.y, w, h }));
       if (spot) placed.push({ ...spot, w, h, p });
     }
     return placed.filter((l): l is typeof l & { p: TierPoint } => l.p !== null);
-  }, [shown, sx, sy, iw, ih, y0, y1]);
+  }, [mounted, shown, sx, sy, iw, ih, y0, y1]);
+  const hiddenLabels = mounted ? shown.length - labels.length : 0;
 
   function onMove(e: React.PointerEvent<SVGRectElement>) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -98,6 +101,7 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
           <input type="checkbox" checked={hideFew} onChange={(e) => setHideFew(e.target.checked)} className="accent-accent" />
           Hide few games ({fewCount})
         </label>
+        {hiddenLabels > 0 && <span className="w-full sm:w-auto">{hiddenLabels} crowded label{hiddenLabels === 1 ? '' : 's'} hidden (least-played first) · hover a dot for its name</span>}
       </div>
       <div ref={ref} className="relative w-full select-none">
         <svg width={width} height={height} role="img" aria-label={`Win rate against ${pickLabel.toLowerCase()} for ${shown.length} heroes`}>
@@ -128,7 +132,7 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
             ))}
             {labels.map((l) => (
               <text key={`l${l.p.heroId}`} x={l.anchor === 'end' ? l.x + l.w : l.x} y={l.y + l.h / 2} dy="0.32em" textAnchor={l.anchor}
-                fontSize={11} fill={C.text} stroke={C.surface} strokeWidth={3} paintOrder="stroke">{l.p.name}</text>
+                fontSize={LABEL_SIZE} fill={l.p.lowSample ? C.axis : C.text} stroke={C.surface} strokeWidth={3} paintOrder="stroke">{l.p.name}</text>
             ))}
             {hover && (
               <circle cx={sx(hover.pickRate)} cy={sy(hover.winRate)} r={R + 2} fill={C.series} stroke={C.text} strokeWidth={2} />
