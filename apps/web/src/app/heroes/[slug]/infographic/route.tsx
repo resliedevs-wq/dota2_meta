@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { HeroUpgrade, HeroUpgrades, WriteupCombo } from '@dm/shared';
-import { ImageResponse } from 'next/og';
+import satori from 'satori';
+import sharp from 'sharp';
 import type { ReactNode } from 'react';
 import { currentPatch, guidesForHero, guideWriteup, heroAbilityDetails, heroBySlug, itemMap, pickRoleGuide } from '@/lib/data';
 import { cdn } from '@/lib/format';
@@ -15,6 +16,8 @@ export const dynamic = 'force-dynamic';
  */
 const C = { bg: '#0e1116', panel: '#161b22', panel2: '#1d232c', line: '#2a313c', text: '#e6e9ee', muted: '#8b95a3', accent: '#ea580c' };
 const W = 1200;
+/** Pixel density: the layout is 1200 px wide; the SVG is rasterized at SCALE× (2400 px wide). */
+const SCALE = 2;
 
 let fonts: Promise<{ name: string; data: Buffer; weight: 400 | 600 | 700; style: 'normal' }[]> | undefined;
 const loadFonts = () => (fonts ??= Promise.all(([400, 600, 700] as const).map(async (weight) => ({
@@ -159,10 +162,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     </div>
   );
 
-  // No height: the image is as tall as its content.
-  return new ImageResponse(el, {
-    width: W, height: undefined as unknown as number, fonts: await loadFonts(),
+  // satori lays the page out as SVG (no height: as tall as its content); sharp rasterizes it at SCALE× density.
+  // satori wraps every element in a nested "overflow" mask; nothing here overflows, and rasterizing the
+  // nested masks is what makes a render slow (47 s → 1.5 s at 2×), so they are dropped.
+  const k = Math.min(3, Math.max(1, Number(sp.get('scale')) || SCALE));
+  const t0 = performance.now();
+  const svg = (await satori(el, { width: W, fonts: await loadFonts() }))
+    .replace(/ mask="url\(#satori_om-[^"]*\)"/g, '')
+    .replace(/<mask id="satori_om-[^"]*">.*?<\/mask>/gs, '');
+  const png = await sharp(Buffer.from(svg), { density: 72 * k }).png().toBuffer();
+  console.log(`[infographic] ${slug} ${k}x in ${Math.round(performance.now() - t0)}ms`);
+  return new Response(new Uint8Array(png), {
     headers: {
+      'Content-Type': 'image/png',
       'Cache-Control': 'private, max-age=300',
       'Content-Disposition': `inline; filename="${slug}-${pos ? role.toLowerCase().replace(/[^a-z]+/g, '-').replace(/-$/, '') : 'all'}-${grp}.png"`,
     },

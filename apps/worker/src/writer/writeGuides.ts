@@ -6,11 +6,11 @@ import { getState, setState } from '../lib/state.ts';
 import { buildUserPrompt, isSituationalItem, popularTalents, sanitizeWriteup, SYSTEM_PROMPT, writeupInputHash, type AbilityInfo, type ItemInfo, type WriterContext } from './prompt.ts';
 
 const PER_RUN = Number(process.env.WRITEUP_PER_RUN) || 20;
-const DAILY_LIMIT = Number(process.env.WRITEUP_DAILY_LIMIT) || 300;
+const DAILY_LIMIT = Number(process.env.WRITEUP_DAILY_LIMIT) || 50;
 const CONCURRENCY = Number(process.env.WRITEUP_CONCURRENCY) || 3;
 const POSITION_LABELS = ['All roles', 'Carry (safe lane)', 'Mid', 'Offlane', 'Soft support', 'Hard support'];
-/** An existing writeup is replaced (when its data changed) only after this long. */
-const MIN_AGE_MS = 24 * 3600_000;
+/** An existing writeup is replaced (when its key data changed) only after this long. */
+const MIN_AGE_MS = (Number(process.env.WRITEUP_MIN_AGE_DAYS) || 7) * 24 * 3600_000;
 
 interface WriterState { day: string; count: number; promptTokens: number; completionTokens: number; failures: number; lastError?: string }
 

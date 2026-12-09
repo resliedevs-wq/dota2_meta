@@ -42,7 +42,8 @@ services:
       LLM_MODEL: ${LLM_MODEL:-codex/gpt-6.2-sol}
       LLM_API_KEY_FILE: /run/secrets/llm_key
       WRITEUP_PER_RUN: ${WRITEUP_PER_RUN:-20}
-      WRITEUP_DAILY_LIMIT: ${WRITEUP_DAILY_LIMIT:-300}
+      WRITEUP_DAILY_LIMIT: ${WRITEUP_DAILY_LIMIT:-50}
+      WRITEUP_MIN_AGE_DAYS: ${WRITEUP_MIN_AGE_DAYS:-7}
     volumes: ["./secrets:/run/secrets:ro"]
 
   web:

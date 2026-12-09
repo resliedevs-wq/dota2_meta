@@ -165,11 +165,13 @@ export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
  * only rewritten when its recommendations could change.
  */
 export function writeupInputHash(g: GuideData, lowSample: boolean): string {
+  // Only the choices the text is built on, as sets (a swap in popularity order is not a change): the
+  // main starting set, the top 3 items per phase, the max order and the popular talents.
+  const set = (ids: number[]) => ids.toSorted((a, b) => a - b);
   const key = {
     v: WRITER_VERSION, lowSample,
-    start: g.startingItems[0]?.items ?? [],
-    items: (['early', 'mid', 'late'] as const).map((s) => g.items[s].slice(0, 5).map((i) => i.itemId)),
-    build: g.skills.top?.build ?? [],
+    start: set(g.startingItems[0]?.items ?? []),
+    items: (['early', 'mid', 'late'] as const).map((s) => set(g.items[s].slice(0, 3).map((i) => i.itemId))),
     max: g.skills.maxOrder.map((m) => m.abilityId),
     talents: popularTalents(g).map((t) => t.abilityId),
   };

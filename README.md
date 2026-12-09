@@ -65,13 +65,17 @@ calls per day; leaderboard lookups never use it. Delete the file and restart the
 The `write-guides` job (at :20 and :50) sends each guide's data — abilities and item effects from
 dotaconstants, Aghanim's upgrades, the hero's patch changes, skill/talent/item stats, teammates and
 opponents — to an OpenAI-compatible gateway (local magpie, model `codex/gpt-6.2-sol`) and stores the
-structured answer in `guide_writeups`: a 2–3 sentence summary, an item roadmap (start, early/mid/late
-core, situational with triggers), a skill route (max order, value points, talents) and a basic plus
-optional advanced combo. Items or abilities the model names that aren't in the data are dropped.
+structured answer in `guide_writeups`: an item roadmap (start, early/mid/late core, situational with
+triggers), the skill max order, the popular talents with a reason each, and optional basic/advanced
+combos. Items or abilities the model names that aren't in the data are dropped.
 
-A guide is written once, then rewritten only when its key choices change (core items, skill build,
-talents) and the old text is over a day old. Limits: `WRITEUP_PER_RUN` (20), `WRITEUP_DAILY_LIMIT`
-(300); usage is in `sync_state` key `writer`. Preview the prompt for one guide with
+A guide is written once, then rewritten only when its key data changes — the main starting set, the
+top 3 items of each phase (as sets: popularity swaps don't count), the max order or a popular talent —
+and the old text is at least `WRITEUP_MIN_AGE_DAYS` (7) old. A `WRITER_VERSION` bump counts as a change.
+Limits: `WRITEUP_PER_RUN` (20), `WRITEUP_DAILY_LIMIT` (50); usage is in `sync_state` key `writer` (about
+9k prompt + 1.2k completion tokens per guide). A full rewrite now:
+`WRITEUP_FORCE=1 WRITEUP_PER_RUN=400 pnpm job write-guides` (ignores the age and daily limits).
+Preview the prompt for one guide with
 `pnpm --filter @dm/worker exec tsx src/writer/preview.ts <heroId> [position]`.
 
 Only role guides get text (the all-roles guide is a fallback for a hero without any), and hero pages
@@ -81,9 +85,9 @@ and Travel/Arcane/Phase Boots. Gem is always allowed. Besides the six most-bough
 guide keeps rarer items (1%+ of games) as situational candidates; Divine Rapier is always included
 when it is one.
 
-The image icon in a hero's How to play card ("Generate infographics") shows, in the page, `/heroes/<slug>/infographic?grp=&pos=`: a PNG of the
-written guide, the hero's abilities and its Aghanim's Scepter/Shard upgrades (Inter font, OFL, in
-`apps/web/src/assets/fonts`).
+The image icon in a hero's How to play card ("Generate infographics") shows, in the page, `/heroes/<slug>/infographic?grp=&pos=`: a 2400 px PNG of
+the written guide, the hero's Aghanim's Scepter/Shard upgrades and its abilities (satori lays it out at
+1200 px, sharp rasterizes at 2×; `?scale=1..3`; Inter font, OFL, in `apps/web/src/assets/fonts`).
 
 The worker container uses host networking because the gateway listens on loopback only; it reads a
 gateway key restricted to the writer model from `secrets/llm_key`

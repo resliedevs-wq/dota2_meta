@@ -49,6 +49,11 @@ describe('writeupInputHash', () => {
     expect(writeupInputHash({ ...guide, games: 999, winRate: 0.55 }, false)).toBe(h);
     expect(writeupInputHash({ ...guide, items: { ...guide.items, mid: [item(5, 0.5)] } }, false)).not.toBe(h);
   });
+  it('ignores popularity swaps among the top 3 items and changes past them', () => {
+    const g = { ...guide, items: { ...guide.items, late: [item(4, 0.3), item(6, 0.2), item(7, 0.1)] } };
+    const h = writeupInputHash(g, false);
+    expect(writeupInputHash({ ...g, items: { ...g.items, late: [item(7, 0.3), item(4, 0.2), item(6, 0.1), item(8, 0.05)] } }, false)).toBe(h);
+  });
 });
 
 describe('popular talents', () => {
