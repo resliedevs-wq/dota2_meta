@@ -46,11 +46,16 @@ and both rank groups, then writes one guide per hero × position × rank group t
   compared with the hero's win rate in games that lasted at least as long.
   Source: STRATZ's purchase list misses Bottle, Aghanim's Shard (mostly) and items newer than its item
   data (7.42's Sabatons, Skypiercer, …). The `od-purchases` loop therefore looks up a sample of Divine+
-  matches on OpenDota (2–12 days old, so OpenDota has parsed about half of them; `OPENDOTA_PURCHASES_DAILY`,
-  3,000 lookups/day, paid calls) and stores their complete purchase logs. Once a group has
-  `ITEM_OD_MIN_MATCHES` (3,000) OpenDota-parsed matches in the patch, its item timings and starting sets
+  matches on OpenDota (2–12 days old; OpenDota has parsed about 60% of them) and stores their complete
+  purchase logs. It uses free calls while more are left today than discovery, the backfill and leaderboard
+  lookups still need (~2,000 spare a day), then up to `OPENDOTA_PURCHASES_PAID_DAILY` (1,000 ≈ $0.10)
+  paid ones; 0 = free only. Once a group has
+  `ITEM_OD_MIN_MATCHES` (15,000 ≈ 150 games for the median hero role) OpenDota-parsed matches in the patch, its item timings and starting sets
   come only from those; until then from STRATZ. The status page shows the active source. The Pros
-  comparison stays on STRATZ.
+  comparison stays on STRATZ. `OD_CATCHUP_CALLS=10000 pnpm job od-catchup` starts a one-off catch-up:
+  that many paid lookups (≈ $1; default: every eligible match) as fast as the client allows, past the
+  daily limits; it stops by itself when spent. Preview the picks from the sample next to the live ones:
+  `npx tsx src/writer/picksPreview.ts <heroId>:<position> … --od`.
 - **Skills**: most common order for levels 1–10, which ability is maxed first, talent pick rates.
 - **Teammates / opponents**: win rate together vs. what both heroes' own win rates predict,
   pulled toward zero for small samples.
@@ -66,7 +71,8 @@ calls/day: live discovery first, then the history backfill, then leaderboard loo
 (`OPENDOTA_DAILY_BUDGET`, 800). Optional paid overflow: put a key in `secrets/opendota_key` and the
 worker adds it only after the free quota is spent, up to `OPENDOTA_PAID_DAILY_MAX` (4,000 ≈ $0.40) paid
 calls per day; leaderboard lookups never use it. The purchase-log sample (see Guides) needs it: about
-3,000 paid calls a day (≈ $9/month). Delete the file and restart the worker to turn both off.
+1,000 paid calls a day (≈ $3/month) on top of spare free calls. Delete the file and restart the worker
+to turn the paid calls off.
 
 ## Written guides
 

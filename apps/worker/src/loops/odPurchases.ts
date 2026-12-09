@@ -2,38 +2,64 @@ import { items, matches, matchPlayers, type Db } from '@dm/db';
 import { and, eq, sql } from 'drizzle-orm';
 import type { OpenDotaClient } from '../clients/opendota.ts';
 import { discoveryReserve, msUntilQuotaReset } from '../lib/opendotaBudget.ts';
+import { backfillWindowsLeft, BACKFILL_KEY, type BackfillState } from './backfill.ts';
 import { HttpError } from '../lib/rateLimit.ts';
-import { getState, setState } from '../lib/state.ts';
+import { getState, mergeState } from '../lib/state.ts';
 import type { LoopResult } from './runner.ts';
 
-/** OpenDota match lookups per UTC day for the purchase sample (≈ $0.0001 each once the free quota is spent). */
-const DAILY = Number(process.env.OPENDOTA_PURCHASES_DAILY) || 3000;
+/** Paid lookups per UTC day on top of the spare free calls (≈ $0.0001 each); 0 = free calls only. */
+const PAID_DAILY = Math.max(0, Number(process.env.OPENDOTA_PURCHASES_PAID_DAILY ?? 1000) || 0);
+/** Leaderboard lookups' daily share of the free quota (see leaderboardSync). */
+const LEADERBOARD_BUDGET = Number(process.env.OPENDOTA_DAILY_BUDGET) || 800;
 /** OpenDota parses replays with a lag: look matches up once they're this old, and no older than MAX_AGE. */
 const MIN_AGE = '48 hours';
 const MAX_AGE = '12 days';
 const BATCH = 10;
 
 export const OD_PURCHASES_KEY = 'od-purchases';
-interface State { day: string; calls: number; parsed: number; totalChecked: number; totalParsed: number }
+interface State {
+  day: string; calls: number; parsed: number; totalChecked: number; totalParsed: number;
+  /** Paid lookups today outside a catch-up (capped at PAID_DAILY). */
+  paid?: number;
+  /** One-off catch-up (job od-catchup): lookups left that may go past the daily cap, unpaced. */
+  catchupLeft?: number;
+}
 interface OdMatch { players?: { hero_id: number; purchase_log?: { time: number; key: string }[] | null }[] }
 
 /**
  * Samples Divine+ matches (that STRATZ has parsed, so positions are known) and stores OpenDota's purchase
  * log for them: STRATZ's purchase list misses Bottle and items newer than its item data (7.42's Sabatons,
  * Skypiercer, …), OpenDota's replay parse has everything. Matches OpenDota hasn't parsed are skipped.
- * Calls are spread over the day (DAILY per UTC day) and never eat the free calls live discovery needs.
+ * Calls: free ones while today's free quota has more left than discovery, the backfill and leaderboard
+ * lookups still need; then up to PAID_DAILY paid ones. A catch-up (job od-catchup) uses paid calls only,
+ * past those limits, until its budget is spent.
  */
 export function createOdPurchases(db: Db, od: OpenDotaClient) {
   let itemIds = new Map<string, number>();
   let itemsLoadedAt = 0;
   return async (): Promise<LoopResult> => {
     const started = Date.now();
-    if (od.exhausted) return { sleepMs: msUntilQuotaReset(), counts: { waitOpenDota: 1 } };
-    if (!od.paidAvailable && od.remainingDay <= discoveryReserve() + 50) return { sleepMs: 30 * 60_000, counts: { waitOpenDota: 1 } };
+    if (!od.hasKey) return { sleepMs: msUntilQuotaReset(), counts: { noKey: 1 } };
     const today = new Date().toISOString().slice(0, 10);
     const prev = await getState<State>(db, OD_PURCHASES_KEY);
-    const st: State = prev && prev.day === today ? prev : { day: today, calls: 0, parsed: 0, totalChecked: prev?.totalChecked ?? 0, totalParsed: prev?.totalParsed ?? 0 };
-    if (st.calls >= DAILY) return { sleepMs: msUntilQuotaReset(), counts: { dailyCap: 1 } };
+    const st: State = prev && prev.day === today ? prev
+      : { day: today, calls: 0, parsed: 0, totalChecked: prev?.totalChecked ?? 0, totalParsed: prev?.totalParsed ?? 0, catchupLeft: prev?.catchupLeft };
+    const catchup = (st.catchupLeft ?? 0) > 0;
+    // catchupLeft is never written from memory (od-catchup may change it meanwhile): only decremented in place.
+    const save = () => { const { catchupLeft: _, ...rest } = st; return mergeState(db, OD_PURCHASES_KEY, rest); };
+    if (catchup) od.allowPaid(BATCH);
+    // Free calls other jobs still need today.
+    const usage = await getState<{ day: string; used: number }>(db, 'opendota:usage');
+    const reserve = discoveryReserve() + backfillWindowsLeft(await getState<BackfillState>(db, BACKFILL_KEY))
+      + Math.max(0, LEADERBOARD_BUDGET - (usage?.day === today ? usage.used : 0));
+    /** How the next call may be made: free, paid, or not at all (null). */
+    const mode = (): 'free' | 'paid' | null => {
+      if (catchup) return od.paidAvailable ? 'paid' : null;
+      if (od.remainingDay > reserve) return 'free';
+      return (st.paid ?? 0) < PAID_DAILY && od.paidAvailable ? 'paid' : null;
+    };
+    // Nothing allowed now: the reserve shrinks as the day goes on, so look again later.
+    if (!mode()) return { sleepMs: 30 * 60_000, counts: { waitBudget: 1 } };
 
     if (Date.now() - itemsLoadedAt > 3600_000) {
       itemIds = new Map((await db.select({ id: items.id, name: items.name }).from(items)).map((i) => [i.name, i.id]));
@@ -46,19 +72,24 @@ export function createOdPurchases(db: Db, od: OpenDotaClient) {
       order by random() limit ${BATCH}`);
     if (!rows.length) return { sleepMs: 30 * 60_000, counts: { idle: 1 } };
 
-    let checked = 0, parsed = 0, unknownKeys = 0;
+    let checked = 0, parsed = 0, unknownKeys = 0, free = 0, paid = 0;
     for (const { id } of rows) {
       const matchId = Number(id);
+      const how = mode();
+      if (!how) break;
       let m: OdMatch | null = null;
       try {
-        m = await od.get<OdMatch>(`/matches/${matchId}`);
+        if (how === 'free') free++;
+        else { paid++; if (!catchup) st.paid = (st.paid ?? 0) + 1; }
+        m = await od.get<OdMatch>(`/matches/${matchId}`, how === 'free' ? { paid: false } : { paidOnly: true });
       } catch (e) {
         // 404: unknown match. 5xx after the client's retries: give up on this match, so it isn't picked
         // (and paid for) again. Anything else (429, network) stops the batch and leaves it for later.
-        if (!(e instanceof HttpError && (e.status === 404 || e.status >= 500))) { await setState(db, OD_PURCHASES_KEY, st); throw e; }
+        if (!(e instanceof HttpError && (e.status === 404 || e.status >= 500))) { await save(); throw e; }
       }
       checked++;
       st.calls++;
+      if (catchup) st.catchupLeft = await decrementCatchup(db);
       const players = (m?.players ?? []).filter((p) => p.purchase_log?.length);
       for (const p of players) {
         const log = p.purchase_log!.filter((e) => {
@@ -74,11 +105,32 @@ export function createOdPurchases(db: Db, od: OpenDotaClient) {
       if (ok) { parsed++; st.parsed++; st.totalParsed++; }
       st.totalChecked++;
       await db.update(matches).set({ odCheckedAt: new Date(), odParsed: ok }).where(eq(matches.id, matchId));
-      await setState(db, OD_PURCHASES_KEY, st);
-      if (st.calls >= DAILY) break;
+      await save();
+      if (catchup && !st.catchupLeft) break;
     }
-    // Spread the day's calls evenly.
-    const pace = (checked * 86_400_000) / DAILY;
-    return { sleepMs: Math.max(0, pace - (Date.now() - started)), counts: { checked, parsed, unknownKeys } };
+    // A short pause between batches leaves room in the client's queue for discovery's calls.
+    return { sleepMs: Math.max(0, 5_000 - (Date.now() - started)), counts: { checked, parsed, free, paid, unknownKeys } };
   };
+}
+
+/** Takes one lookup off the catch-up budget in the database; returns what's left. */
+async function decrementCatchup(db: Db) {
+  const [row] = await db.execute<{ n: number }>(sql`
+    update sync_state set value = jsonb_set(value, '{catchupLeft}', to_jsonb(greatest(0, coalesce((value->>'catchupLeft')::int, 0) - 1))), updated_at = now()
+    where key = ${OD_PURCHASES_KEY} returning (value->>'catchupLeft')::int as n`);
+  return row?.n ?? 0;
+}
+
+/**
+ * Starts a one-off catch-up: up to `calls` lookups (default: every match currently eligible) past the
+ * daily cap, as fast as the client allows; it stops by itself when spent. ≈ $0.0001 per lookup.
+ */
+export async function startOdCatchup(db: Db, calls?: number) {
+  const [row] = await db.execute<{ n: number }>(sql`
+    select count(*)::int as n from matches
+    where divine_plus and is_parsed and od_checked_at is null
+      and start_time between now() - ${MAX_AGE}::interval and now() - ${MIN_AGE}::interval`);
+  const n = calls ?? row?.n ?? 0;
+  await mergeState(db, OD_PURCHASES_KEY, { catchupLeft: n });
+  return { catchupCalls: n, eligibleNow: row?.n ?? 0 };
 }

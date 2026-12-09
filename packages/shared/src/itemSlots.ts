@@ -21,11 +21,13 @@ export function itemSlotFor(purchaseTimeS: number): ItemSlot {
  * components and secret-shop parts only when they are big standalone buys (Blink, Gem, …).
  * Starting items are shown as whole sets instead and are not filtered.
  */
-export function isCoreItem(item: { name: string; qual: string | null; cost: number | null }): boolean {
+export function isCoreItem(item: { name: string; qual: string | null; cost: number | null; components?: string[] | null }): boolean {
   if (item.name.startsWith('recipe_')) return false;
   const qual = item.qual ?? '';
   if (qual.startsWith('consumable')) return false;
-  if (!qual) return false; // neutral items and event items have no shop quality
+  // Neutral and event items have no shop quality, and neither do some new items whose data is
+  // incomplete (7.42's Berserker's Sabatons, Bloodslinger): an item built from components is a shop item.
+  if (!qual) return !!item.components?.some(Boolean);
   if (qual === 'component' || qual === 'secret_shop') return (item.cost ?? 0) >= 2000;
   return true;
 }

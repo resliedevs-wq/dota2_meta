@@ -36,8 +36,9 @@ services:
       # Optional paid overflow: used only after the free daily quota is spent (delete the file to turn off).
       OPENDOTA_API_KEY_FILE: /run/secrets/opendota_key
       OPENDOTA_PAID_DAILY_MAX: ${OPENDOTA_PAID_DAILY_MAX:-4000}
-      # Purchase-log sample (Bottle and new items STRATZ misses): match lookups per UTC day.
-      OPENDOTA_PURCHASES_DAILY: ${OPENDOTA_PURCHASES_DAILY:-3000}
+      # Purchase-log sample (Bottle, Shard, new items STRATZ misses): spare free calls, plus this many
+      # paid lookups per UTC day (0 = free only).
+      OPENDOTA_PURCHASES_PAID_DAILY: ${OPENDOTA_PURCHASES_PAID_DAILY:-1000}
       RAW_KEEP_PATCHES: ${RAW_KEEP_PATCHES:-2}
       # Guide text: OpenAI-compatible gateway on the host (magpie), key restricted to the writer model.
       LLM_BASE_URL: ${LLM_BASE_URL:-http://127.0.0.1:3425/v1}

@@ -11,6 +11,7 @@ import { syncConstants } from './syncConstants.ts';
 import { watchdog } from './watchdog.ts';
 import { writeGuides } from '../writer/writeGuides.ts';
 import { renderInfographics } from './renderInfographics.ts';
+import { startOdCatchup } from '../loops/odPurchases.ts';
 
 export interface JobContext {
   trigger: (name: string) => Promise<void>;
@@ -60,4 +61,6 @@ export const jobs: JobDef[] = [
   { name: 'prune', cron: '40 3 * * *', run: (db) => prune(db) },
   // Runs at startup (no cron): plans the history backfill once; later runs are no-ops.
   { name: 'backfill-plan', run: (db) => planBackfill(db) },
+  // One-off OpenDota purchase-log catch-up (OD_CATCHUP_CALLS, default: every eligible match).
+  { name: 'od-catchup', run: (db) => startOdCatchup(db, Number(process.env.OD_CATCHUP_CALLS) || undefined) },
 ];

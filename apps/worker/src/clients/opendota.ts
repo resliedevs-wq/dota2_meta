@@ -24,6 +24,8 @@ export class OpenDotaClient {
   remainingDay = Infinity;
   /** Paid calls made today (in memory; a restart resets it, so the cap is per process-day). */
   paidToday = 0;
+  /** Extra paid calls allowed today on top of paidMax (a bounded one-off catch-up, see allowPaid). */
+  private extraPaid = 0;
 
   constructor(opts: { spacingMs?: number; key?: string; paidMax?: number } = {}) {
     this.limiter = new RateLimiter(opts.spacingMs ?? 1500);
@@ -33,20 +35,26 @@ export class OpenDotaClient {
 
   get hasKey() { return !!this.key; }
   /** Paid calls can still be made today. */
-  get paidAvailable() { return !!this.key && this.paidToday < this.paidMax; }
+  get paidAvailable() { this.rollDay(); return !!this.key && this.paidToday < this.paidMax + this.extraPaid; }
+  /** Lets today's paid calls go n past OPENDOTA_PAID_DAILY_MAX (the caller bounds its own total). */
+  allowPaid(n: number) { this.rollDay(); this.extraPaid += n; }
   /** Nothing left today, free or paid: further calls only fail (and still count), so wait for the reset. */
   get exhausted() { this.rollDay(); return this.remainingDay <= 0 && !this.paidAvailable; }
 
   private rollDay() {
     const d = utcDay();
-    if (d !== this.day) { this.day = d; this.remainingDay = Infinity; this.paidToday = 0; }
+    if (d !== this.day) { this.day = d; this.remainingDay = Infinity; this.paidToday = 0; this.extraPaid = 0; }
   }
 
-  /** `paid: false` keeps a call on the free quota (low-priority work never spends money). */
-  async get<T>(path: string, { paid = true }: { paid?: boolean } = {}): Promise<T> {
+  /**
+   * `paid: false` keeps a call on the free quota (low-priority work never spends money); `paidOnly`
+   * always uses the key (bulk work that mustn't eat the free quota discovery and lookups need).
+   */
+  async get<T>(path: string, { paid = true, paidOnly = false }: { paid?: boolean; paidOnly?: boolean } = {}): Promise<T> {
     this.rollDay();
+    if (paidOnly && !this.paidAvailable) throw new HttpError(429, `opendota paid calls unavailable (${path})`);
     for (let attempt = 0; ; attempt++) {
-      const usePaid = paid && this.remainingDay <= 0 && this.paidAvailable;
+      const usePaid = paidOnly || (paid && this.remainingDay <= 0 && this.paidAvailable);
       if (!usePaid && this.remainingDay <= 0 && attempt === 0 && !paid) throw new HttpError(429, `opendota free quota spent (${path})`);
       const url = `https://api.opendota.com/api${path}${usePaid ? `${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(this.key!)}` : ''}`;
       const res = await this.limiter.schedule(() => fetch(url, { signal: AbortSignal.timeout(30_000) }));

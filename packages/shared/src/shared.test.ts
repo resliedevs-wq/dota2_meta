@@ -55,6 +55,8 @@ describe('isCoreItem', () => {
     expect(isCoreItem({ name: 'boots', qual: 'component', cost: 500 })).toBe(false);
     expect(isCoreItem({ name: 'ward_sentry', qual: 'consumable', cost: 50 })).toBe(false);
     expect(isCoreItem({ name: 'recipe_magic_wand', qual: null, cost: 150 })).toBe(false);
+    expect(isCoreItem({ name: 'berserkers_sabatons', qual: null, cost: 5950, components: ['phase_boots', 'armlet'] })).toBe(true);
+    expect(isCoreItem({ name: 'trinket', qual: null, cost: 0, components: null })).toBe(false);
   });
 });
 

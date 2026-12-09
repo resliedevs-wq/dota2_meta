@@ -51,7 +51,7 @@ export default async function StatusPage() {
   const m = m24[0]!;
   const watch = state.get('watchdog') as { messages?: string[]; checkedAt?: string } | undefined;
   const today = new Date().toISOString().slice(0, 10);
-  const odp = state.get('od-purchases') as { day?: string; calls?: number; parsed?: number; totalChecked?: number; totalParsed?: number } | undefined;
+  const odp = state.get('od-purchases') as { day?: string; calls?: number; paid?: number; parsed?: number; totalChecked?: number; totalParsed?: number; catchupLeft?: number } | undefined;
   const sources = state.get('item-source') as Record<string, Record<string, { source: string; odMatches: number }>> | undefined;
   const itemPatch = Object.keys(sources ?? {}).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0];
   const itemSrc = itemPatch ? sources![itemPatch]!['divine_plus'] : undefined;
@@ -91,9 +91,9 @@ export default async function StatusPage() {
         <h2 className="text-lg font-semibold">Item timings</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           <Tile label={`Source, patch ${itemPatch ?? '—'}`} value={itemSrc ? (itemSrc.source === 'opendota' ? 'OpenDota' : 'STRATZ') : '—'}
-            hint="Item timings and starting items switch to OpenDota purchase logs (complete: Bottle, new items) once a patch has 3,000 sampled matches" />
+            hint="Item timings and starting items switch to OpenDota purchase logs (complete: Bottle, new items) once a patch has 15,000 sampled matches" />
           <Tile label="OpenDota-parsed matches this patch" value={itemSrc?.odMatches ?? 0} hint={`${(odp?.totalParsed ?? 0).toLocaleString('en')} of ${(odp?.totalChecked ?? 0).toLocaleString('en')} looked up had a parse`} />
-          <Tile label="Purchase-log lookups today" value={odp?.day === today ? odp.calls ?? 0 : 0} hint={`${odp?.day === today ? odp.parsed ?? 0 : 0} parsed · paid OpenDota calls, matches 2–12 days old`} />
+          <Tile label="Purchase-log lookups today" value={odp?.day === today ? odp.calls ?? 0 : 0} hint={`${odp?.day === today ? odp.parsed ?? 0 : 0} parsed · ${odp?.day === today ? odp.paid ?? 0 : 0} paid (rest free) · matches 2–12 days old${odp?.catchupLeft ? ` · catch-up: ${odp.catchupLeft.toLocaleString('en')} left` : ''}`} />
         </div>
       </section>
 

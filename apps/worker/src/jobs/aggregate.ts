@@ -12,10 +12,10 @@ const MID_END = 30 * 60;
 const MIN_DURATION_S = 10 * 60;
 /**
  * Item timings and starting items come from OpenDota's purchase logs (the od-purchases sample) once a
- * group has this many sampled matches in the patch: they're complete, while STRATZ's purchase list misses
+ * group has this many sampled matches in the patch (15,000 ≈ 150 games for the median hero role): they're complete, while STRATZ's purchase list misses
  * Bottle and items newer than its item data. Until then, from STRATZ.
  */
-const ITEM_OD_MIN_MATCHES = Number(process.env.ITEM_OD_MIN_MATCHES) || 3000;
+const ITEM_OD_MIN_MATCHES = Number(process.env.ITEM_OD_MIN_MATCHES) || 15000;
 export const ITEM_SOURCE_KEY = 'item-source';
 export type ItemSources = Record<string, Record<string, { source: 'opendota' | 'stratz'; odMatches: number }>>;
 
@@ -32,7 +32,7 @@ const POS = sql.raw(`cross join lateral unnest(case when p.position is null then
  */
 export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<string[]> {
   const list = patchesToBuild ?? (await patchesNeedingRebuild(db));
-  const itemRows = await db.select({ id: items.id, name: items.name, qual: items.qual, cost: items.cost }).from(items);
+  const itemRows = await db.select({ id: items.id, name: items.name, qual: items.qual, cost: items.cost, components: items.components }).from(items);
   const coreIds = itemRows.filter(isCoreItem).map((i) => i.id);
   const talentIds = (await db.select({ id: abilities.id }).from(abilities).where(eq(abilities.isTalent, true))).map((a) => a.id);
 
