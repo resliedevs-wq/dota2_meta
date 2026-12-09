@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { C, linear, niceDomain, niceTicks, pctTick, TipRow, Tooltip, useWidth } from './core';
+import { linear, niceDomain, niceTicks, pctTick, TipRow, Tooltip, useChartColors, useWidth } from './core';
 
 export interface TrendDay { day: string; games: number; wins: number; matches: number }
 export interface PatchMark { version: string; day: string }
@@ -59,6 +59,7 @@ function TrendChart({ title, points, value, domain, patches, hoverT, setHoverT, 
   title: string; points: Point[]; value: (p: Point) => number | null; domain: [number, number]; patches: PatchMark[];
   hoverT: number | null; setHoverT: (t: number | null) => void; reference?: number; zeroBased?: boolean; minRange: number;
 }) {
+  const C = useChartColors();
   const [ref, width] = useWidth<HTMLDivElement>(480);
   const iw = Math.max(10, width - M.left - M.right);
   const ih = H - M.top - M.bottom;

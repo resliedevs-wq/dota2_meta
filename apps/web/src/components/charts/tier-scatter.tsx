@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
-import { ATTRS, attrOf, type AttrKey, C, linear, Marker, niceDomain, niceTicks, pctTick, textWidth, TipRow, Tooltip, useMounted, useWidth } from './core';
+import { ATTRS, attrOf, type AttrKey, linear, Marker, niceDomain, niceTicks, pctTick, textWidth, TipRow, Tooltip, useChartColors, useMounted, useWidth } from './core';
 
 export interface TierPoint {
   heroId: number; slug: string; name: string; img: string | undefined;
@@ -21,6 +21,7 @@ const TIP_W = 256;
 
 /** Win rate × pick rate scatter: one dot per hero, each named where its label fits. */
 export function TierScatter({ points, query, pickLabel }: { points: TierPoint[]; query: string; pickLabel: string }) {
+  const C = useChartColors();
   const router = useRouter();
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hideFew, setHideFew] = useState(() => points.filter((p) => !p.lowSample).length >= 10);
@@ -119,7 +120,7 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
             <button key={a.key} type="button" aria-pressed={on} title={`Show or hide ${a.label.toLowerCase()} heroes`}
               onClick={() => setAttrsOn((s) => { const n = new Set(s); if (n.has(a.key)) n.delete(a.key); else n.add(a.key); return n.size ? n : s; })}
               className={`inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-panel-2 ${on ? 'text-text' : 'line-through opacity-50'}`}>
-              <svg width="14" height="14" aria-hidden><Marker shape={a.shape} x={7} y={7} r={5} color={a.color} ringWidth={0} /></svg> {a.label}
+              <svg width="14" height="14" aria-hidden><Marker shape={a.shape} x={7} y={7} r={5} color={C.attrs[a.key]} ringWidth={0} /></svg> {a.label}
             </button>
           );
         })}
@@ -156,14 +157,14 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
 
             {shown.map((p) => {
               const a = attrOf(p.attr);
-              return <Marker key={p.heroId} shape={a.shape} x={sx(p.pickRate)} y={sy(p.winRate)} r={R} color={a.color} hollow={p.lowSample} />;
+              return <Marker key={p.heroId} shape={a.shape} x={sx(p.pickRate)} y={sy(p.winRate)} r={R} color={C.attrs[a.key]} hollow={p.lowSample} />;
             })}
             {labels.map((l) => (
               <text key={`l${l.p.heroId}`} x={l.anchor === 'end' ? l.x + l.w : l.x} y={l.y + l.h / 2} dy="0.32em" textAnchor={l.anchor}
                 fontSize={LABEL_SIZE} fontWeight={hover?.heroId === l.p.heroId ? 600 : 400} fill={hover?.heroId === l.p.heroId || !l.p.lowSample ? C.text : C.axis} stroke={C.surface} strokeWidth={3} paintOrder="stroke">{l.p.name}</text>
             ))}
             {hover && (
-              <Marker shape={attrOf(hover.attr).shape} x={sx(hover.pickRate)} y={sy(hover.winRate)} r={R + 2} color={attrOf(hover.attr).color} ring={C.text} />
+              <Marker shape={attrOf(hover.attr).shape} x={sx(hover.pickRate)} y={sy(hover.winRate)} r={R + 2} color={C.attrs[attrOf(hover.attr).key]} ring={C.text} />
             )}
             <rect x={OVER.x} y={OVER.y} width={iw - 2 * OVER.x} height={ih + RX - OVER.y} fill="transparent"
               style={{ cursor: hover ? 'pointer' : 'default' }}

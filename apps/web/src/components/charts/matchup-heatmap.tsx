@@ -3,7 +3,7 @@
 import { expectedPairWinRate, pairAdvantage } from '@dm/shared';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { C, divergingScale, textWidth, TipRow, Tooltip, useMounted, useWidth } from './core';
+import { divergingScale, textWidth, TipRow, Tooltip, useChartColors, useMounted, useWidth } from './core';
 
 export interface MatrixHero { id: number; name: string; slug: string; img: string | undefined; winRate: number }
 
@@ -26,7 +26,8 @@ export function MatchupHeatmap({ heroes, games, wins, relation, query }: {
   const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
   const [find, setFind] = useState('');
   const n = heroes.length;
-  const color = useMemo(() => divergingScale(), []);
+  const C = useChartColors();
+  const color = useMemo(() => divergingScale(C.divNeg, C.divMid, C.divPos), [C]);
 
   const adv = useMemo(() => {
     const out = new Float32Array(n * n).fill(Number.NaN);
@@ -106,7 +107,7 @@ export function MatchupHeatmap({ heroes, games, wins, relation, query }: {
         ctx.strokeRect(labelW + focus.c * cell - 1, headerH + focus.r * cell - 1, cell + 1, cell + 1);
       }
     }
-  }, [adv, n, cell, cw, ch, font, heroes, color, focus, labelW, headerH]);
+  }, [adv, n, cell, cw, ch, font, heroes, color, focus, labelW, headerH, C]);
 
   function cellAt(e: React.MouseEvent<HTMLCanvasElement>) {
     const box = e.currentTarget.getBoundingClientRect();

@@ -1,11 +1,13 @@
 'use client';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 /**
- * Chart tokens for the dark theme. Series and diverging colours come from the dataviz reference
- * palette (dark steps), validated against the panel surface #161b22 with validate_palette.js.
+ * Chart colours per theme. Series, diverging and attribute colours come from the dataviz reference palette
+ * and are validated with validate_palette.js against each theme's panel surface (dark #161b22, light #ffffff):
+ * attributes pass all-pairs in both (red↔green CVD ΔE 7.2 dark / 8.3 light, so each attribute also has
+ * its own marker shape).
  */
-export const C = {
+const DARK = {
   surface: '#161b22',
   grid: '#2a313c',
   axis: '#8b95a3',
@@ -15,28 +17,58 @@ export const C = {
   divNeg: '#eb6263', // diverging pole: red
   divMid: '#383838', // diverging midpoint: neutral gray
   divPos: '#338ced', // diverging pole: blue
-} as const;
+  attrs: { str: '#f0605a', agi: '#2d9d4a', int: '#338ced', all: '#7a4bd8' },
+};
+const LIGHT: typeof DARK = {
+  surface: '#ffffff',
+  grid: '#e3e6ea',
+  axis: '#5c6670',
+  text: '#1b1f24',
+  series: '#257de0',
+  reference: '#9aa3ad',
+  divNeg: '#ec4647',
+  divMid: '#efefef',
+  divPos: '#257de0',
+  attrs: { str: '#ec4647', agi: '#008a17', int: '#257de0', all: '#6d28a8' },
+};
+export type ChartColors = typeof DARK;
 
-/**
- * Primary-attribute colours (Dota convention; universal = dark purple), validated on #161b22: all
- * checks pass, red↔green is 7.2 ΔE for deuteranopes, so every attribute also has its own marker shape.
- */
+/** The theme in effect: the user's choice (html[data-theme]) or the system's. */
+function resolvedTheme(): 'light' | 'dark' {
+  const t = document.documentElement.dataset.theme;
+  if (t === 'light' || t === 'dark') return t;
+  return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+function subscribeTheme(cb: () => void) {
+  const mo = new MutationObserver(cb);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  const mq = matchMedia('(prefers-color-scheme: light)');
+  mq.addEventListener('change', cb);
+  return () => { mo.disconnect(); mq.removeEventListener('change', cb); };
+}
+/** Chart colours for the current theme (dark during server rendering); re-renders when the theme changes. */
+export function useChartColors(): ChartColors {
+  return useSyncExternalStore(subscribeTheme, resolvedTheme, () => 'dark') === 'light' ? LIGHT : DARK;
+}
+
+/** Primary attributes (Dota convention; universal = dark purple); colours per theme in ChartColors.attrs. */
 export const ATTRS = [
-  { key: 'str', label: 'Strength', color: '#f0605a', shape: 'square' },
-  { key: 'agi', label: 'Agility', color: '#2d9d4a', shape: 'triangle' },
-  { key: 'int', label: 'Intelligence', color: '#338ced', shape: 'circle' },
-  { key: 'all', label: 'Universal', color: '#7a4bd8', shape: 'diamond' },
+  { key: 'str', label: 'Strength', shape: 'square' },
+  { key: 'agi', label: 'Agility', shape: 'triangle' },
+  { key: 'int', label: 'Intelligence', shape: 'circle' },
+  { key: 'all', label: 'Universal', shape: 'diamond' },
 ] as const;
 export type AttrKey = (typeof ATTRS)[number]['key'];
 export const attrOf = (key: string) => ATTRS.find((a) => a.key === key) ?? ATTRS[3];
 
 /** A data marker of radius r: filled (with a surface ring) or hollow. */
-export function Marker({ shape, x, y, r, color, hollow = false, ring = C.surface, ringWidth = 2 }: {
+export function Marker({ shape, x, y, r, color, hollow = false, ring, ringWidth = 2 }: {
   shape: (typeof ATTRS)[number]['shape']; x: number; y: number; r: number; color: string; hollow?: boolean; ring?: string; ringWidth?: number;
 }) {
+  const surface = useChartColors().surface;
   const paint = hollow
     ? { fill: 'none', stroke: color, strokeWidth: 1.5 }
-    : { fill: color, stroke: ring, strokeWidth: ringWidth, paintOrder: 'stroke' as const };
+    : { fill: color, stroke: ring ?? surface, strokeWidth: ringWidth, paintOrder: 'stroke' as const };
   const rr = hollow ? r - 0.75 : r;
   if (shape === 'circle') return <circle cx={x} cy={y} r={rr} {...paint} />;
   if (shape === 'square') { const s = rr * 0.9; return <rect x={x - s} y={y - s} width={2 * s} height={2 * s} rx={1.5} {...paint} />; }
@@ -158,7 +190,7 @@ function oklabToHex([L, a, b]: Lab): string {
 }
 
 /** Diverging colour for t in [−1, 1]: red ← gray → blue. */
-export function divergingScale(neg = C.divNeg, mid = C.divMid, pos = C.divPos) {
+export function divergingScale(neg: string, mid: string, pos: string) {
   const [N, M, P] = [hexToOklab(neg), hexToOklab(mid), hexToOklab(pos)];
   const cache = new Map<number, string>();
   return (t: number) => {

@@ -3,9 +3,9 @@
 import { useState } from 'react';
 import { TipRow } from './core';
 
-/** Categorical slots 1 and 2 (dark), validated as a pair against the panel surface. */
-const BASE = '#338ced';
-const BIG = '#e76624';
+/** Categorical slots 1 and 2, validated as a pair against each theme's panel (CSS vars in globals.css). */
+const BASE = 'var(--color-chart-base)';
+const BIG = 'var(--color-chart-big)';
 
 export interface ItemCompareRow {
   itemId: number; name: string; img: string | undefined;
