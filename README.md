@@ -5,8 +5,8 @@
 A private website for EU high-rank Dota 2 meta: hero guides (items in 4 time slots, skill builds,
 facets, best/worst teammates and opponents), laning data and official patch tracking.
 
-**Status:** Phases 1–2 done: database, game-data sync, patch monitor, website shell and the
-match-collection pipeline. Aggregation and guides (Phase 3) come next.
+**Status:** Phases 1–3 done: database, game-data sync, patch monitor, website shell, the
+match-collection pipeline, and hourly aggregation + guide generation. Hero pages (Phase 4) come next.
 
 ## How match data flows
 
@@ -22,6 +22,22 @@ Steam match feed (every public match, in order)
 ```
 
 The `/status` page shows how far behind each step is.
+
+## Guides
+
+Every hour the `aggregate` job rebuilds summary tables for the current patch (letter patches merged)
+and both rank groups, then writes one guide per hero × position × rank group to `guides`:
+
+- **Items** in four slots: starting sets (before 0:00), then the first purchase of each core item in
+  early (0–15 min), mid (15–30) and late (30+). Ranked by how often they're bought; the win rate is
+  compared with the hero's win rate in games that lasted at least as long.
+- **Skills**: most common order for levels 1–10, which ability is maxed first, talent pick rates.
+- **Teammates / opponents**: win rate together vs. what both heroes' own win rates predict,
+  pulled toward zero for small samples.
+- **Laning**: lane win rate and the easiest/hardest direct lane opponents.
+
+Positions get their own guide when ≥10% of the hero's games are played there. Guides below 200
+games (50 in Top 1000) are flagged as small samples. The written summary is a placeholder for now.
 
 ## Layout
 

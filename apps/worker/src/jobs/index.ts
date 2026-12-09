@@ -1,5 +1,7 @@
 import type { Db } from '@dm/db';
 import type { Services } from '../services.ts';
+import { buildGuides } from '../guides/buildGuides.ts';
+import { aggregate } from './aggregate.ts';
 import { leaderboardSync } from './leaderboardSync.ts';
 import { patchWatch } from './patchWatch.ts';
 import { syncConstants } from './syncConstants.ts';
@@ -29,4 +31,14 @@ export const jobs: JobDef[] = [
   },
   { name: 'sync-constants', cron: '0 */6 * * *', run: (db) => syncConstants(db) },
   { name: 'leaderboard-sync', cron: '*/30 * * * *', run: (db, ctx) => leaderboardSync(db, ctx.services.opendota) },
+  {
+    // Hourly: rebuild aggregates for the current patch, then regenerate its guides.
+    name: 'aggregate',
+    cron: '10 * * * *',
+    run: async (db) => {
+      const built = await aggregate(db);
+      for (const patch of built) await buildGuides(db, patch);
+      return built;
+    },
+  },
 ];

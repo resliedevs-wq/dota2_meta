@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, serial, smallint, text, timestamp,
+  bigint, boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, serial, smallint, text, timestamp,
 } from 'drizzle-orm/pg-core';
 
 // Column names are camelCase in TS and snake_case in Postgres (see `casing` in client.ts / drizzle.config.ts).
@@ -228,3 +228,118 @@ export const syncState = pgTable('sync_state', {
   value: jsonb().notNull(),
   updatedAt: updatedAt(),
 });
+
+/* ───────────────────────────── Aggregates (rebuilt by the `aggregate` job) ─────────────────────────────
+ * Keys: patch = gameplay version ("7.42", letter patches merged), grp = rank group
+ * ('divine_plus' | 'top1000'), position 0 = all positions, 1–5 = that position.
+ * Only matches without leavers and longer than 10 minutes are counted.
+ */
+
+const aggKey = {
+  patch: text().notNull(),
+  grp: text().notNull(),
+  heroId: smallint().notNull(),
+  position: smallint().notNull(),
+};
+
+/** Matches per patch/group (pick-rate denominators). */
+export const aggGroupTotals = pgTable('agg_group_totals', {
+  patch: text().notNull(),
+  grp: text().notNull(),
+  matches: integer().notNull(),
+  parsedMatches: integer().notNull(),
+  updatedAt: updatedAt(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp] })]);
+
+export const aggHero = pgTable('agg_hero', {
+  ...aggKey,
+  games: integer().notNull(),
+  wins: integer().notNull(),
+  parsedGames: integer().notNull(),
+  laneGames: integer().notNull(),
+  laneWins: integer().notNull(),
+  laneDraws: integer().notNull(),
+  /** Bans are counted on the position-0 row only. */
+  bans: integer().notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);
+
+/** Games and wins by game length (5-minute buckets) — baseline for item win rates. */
+export const aggHeroDuration = pgTable('agg_hero_duration', {
+  ...aggKey,
+  bucket: smallint().notNull(), // floor(duration / 5 min)
+  games: integer().notNull(),
+  wins: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.bucket] })]);
+
+/** First purchase of a core item, by time slot (parsed matches). */
+export const aggHeroItem = pgTable('agg_hero_item', {
+  ...aggKey,
+  slot: text().notNull(), // early | mid | late
+  itemId: integer().notNull(),
+  games: integer().notNull(),
+  wins: integer().notNull(),
+  medianTimeS: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.slot, t.itemId] })]);
+
+/** Complete starting-item sets (everything bought before the horn), sorted item ids. */
+export const aggHeroStartSet = pgTable('agg_hero_start_set', {
+  ...aggKey,
+  items: integer().array().notNull(),
+  games: integer().notNull(),
+  wins: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.items] })]);
+
+/** Skill order for hero levels 1–10. */
+export const aggHeroSkillBuild = pgTable('agg_hero_skill_build', {
+  ...aggKey,
+  build: integer().array().notNull(),
+  games: integer().notNull(),
+  wins: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.build] })]);
+
+/** Average points in each ability at hero level 12 (shows which ability is maxed first). */
+export const aggHeroAbilityPoints = pgTable('agg_hero_ability_points', {
+  ...aggKey,
+  abilityId: integer().notNull(),
+  avgPointsAt12: real().notNull(),
+  games: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.abilityId] })]);
+
+export const aggHeroTalent = pgTable('agg_hero_talent', {
+  ...aggKey,
+  abilityId: integer().notNull(),
+  games: integer().notNull(),
+  wins: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.abilityId] })]);
+
+/** Hero pairs on the same team (ally) or opposing teams (enemy), from heroId's point of view. */
+export const aggHeroPair = pgTable('agg_hero_pair', {
+  patch: text().notNull(),
+  grp: text().notNull(),
+  heroId: smallint().notNull(),
+  otherHeroId: smallint().notNull(),
+  relation: text().notNull(), // ally | enemy
+  games: integer().notNull(),
+  wins: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.otherHeroId, t.relation] })]);
+
+/** Direct lane opponents (same map lane, other team), parsed matches. */
+export const aggLaneMatchup = pgTable('agg_lane_matchup', {
+  ...aggKey,
+  oppHeroId: smallint().notNull(),
+  games: integer().notNull(),
+  laneWins: integer().notNull(),
+  laneDraws: integer().notNull(),
+  wins: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.oppHeroId] })]);
+
+/** Generated guide per hero × position × rank group × patch. */
+export const guides = pgTable('guides', {
+  ...aggKey,
+  sampleSize: integer().notNull(),
+  lowSample: boolean().notNull(),
+  data: jsonb().notNull(),
+  /** LLM-written summary; null until the text generator exists (the site shows a placeholder). */
+  summary: text(),
+  generatedAt: ts().notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);

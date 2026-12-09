@@ -1,0 +1,164 @@
+import {
+  abilities, aggGroupTotals, aggHero, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
+  aggHeroStartSet, aggHeroTalent, aggLaneMatchup, items, patches, type Db,
+} from '@dm/db';
+import { isCoreItem } from '@dm/shared';
+import { desc, eq, sql, type SQL } from 'drizzle-orm';
+
+/** Slot boundaries (seconds) — keep in sync with ITEM_SLOTS in @dm/shared. */
+const EARLY_END = 15 * 60;
+const MID_END = 30 * 60;
+const MIN_DURATION_S = 10 * 60;
+
+/** Each player row once for "all positions" (0) and once for its own position (when known). */
+/** Pass an id list as one int[] parameter (drizzle would otherwise expand arrays into a value list). */
+const intArray = (ids: number[]) => sql`${`{${ids.map((n) => Math.trunc(n)).join(',')}}`}::int[]`;
+
+const POS = sql.raw(`cross join lateral unnest(case when p.position is null then array[0] else array[0, p.position] end) as pos`);
+
+/**
+ * Rebuilds every aggregate table for the given gameplay patches (default: the current one plus
+ * any patch that received new matches in the last 6 hours). Runs as one transaction per patch,
+ * so the site never sees a half-built patch.
+ */
+export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<string[]> {
+  const list = patchesToBuild ?? (await patchesNeedingRebuild(db));
+  const itemRows = await db.select({ id: items.id, name: items.name, qual: items.qual, cost: items.cost }).from(items);
+  const coreIds = itemRows.filter(isCoreItem).map((i) => i.id);
+  const talentIds = (await db.select({ id: abilities.id }).from(abilities).where(eq(abilities.isTalent, true))).map((a) => a.id);
+
+  for (const patch of list) {
+    const started = Date.now();
+    await db.transaction(async (tx) => {
+      const run = (q: SQL) => tx.execute(q);
+
+      await run(sql`
+        create temp table _p on commit drop as
+        select g.grp, m.id as match_id, m.duration_s, m.is_parsed,
+          mp.slot, mp.hero_id, mp.position, mp.is_radiant, mp.win, mp.lane_outcome,
+          mp.purchase_item_ids, mp.purchase_times, mp.skill_ability_ids,
+          case mp.lane
+            when 'MID_LANE' then 'mid'
+            when 'SAFE_LANE' then case when mp.is_radiant then 'bot' else 'top' end
+            when 'OFF_LANE' then case when mp.is_radiant then 'top' else 'bot' end
+          end as map_lane
+        from matches m
+        join patches pa on pa.id = m.patch_id
+        join match_players mp on mp.match_id = m.id
+        cross join lateral (values ('divine_plus'::text, m.divine_plus), ('top1000'::text, m.top1000)) as g(grp, ok)
+        where g.ok and pa.major_version = ${patch} and not m.has_leaver and m.duration_s >= ${MIN_DURATION_S}`);
+      await run(sql`create index on _p (match_id)`);
+      await run(sql`analyze _p`);
+
+      for (const t of [aggGroupTotals, aggHero, aggHeroDuration, aggHeroItem, aggHeroStartSet, aggHeroSkillBuild, aggHeroAbilityPoints, aggHeroTalent, aggHeroPair, aggLaneMatchup]) {
+        await tx.delete(t).where(eq(t.patch, patch));
+      }
+
+      await run(sql`
+        insert into agg_group_totals (patch, grp, matches, parsed_matches)
+        select ${patch}, grp, count(distinct match_id), count(distinct match_id) filter (where is_parsed)
+        from _p group by grp`);
+
+      await run(sql`
+        insert into agg_hero (patch, grp, hero_id, position, games, wins, parsed_games, lane_games, lane_wins, lane_draws)
+        select ${patch}, grp, hero_id, pos, count(*), count(*) filter (where win), count(*) filter (where is_parsed),
+          count(*) filter (where lane_outcome is not null),
+          count(*) filter (where lane_outcome in ('win', 'stomp_win')),
+          count(*) filter (where lane_outcome = 'draw')
+        from _p p ${POS} group by grp, hero_id, pos`);
+
+      // Bans (position-0 rows; heroes that were only banned get a row with 0 games).
+      await run(sql`
+        insert into agg_hero (patch, grp, hero_id, position, games, wins, parsed_games, lane_games, lane_wins, lane_draws, bans)
+        select ${patch}, mm.grp, pb.hero_id, 0, 0, 0, 0, 0, 0, 0, count(*)
+        from match_picks_bans pb join (select distinct grp, match_id from _p) mm on mm.match_id = pb.match_id
+        where not pb.is_pick group by mm.grp, pb.hero_id
+        on conflict (patch, grp, hero_id, position) do update set bans = excluded.bans`);
+
+      await run(sql`
+        insert into agg_hero_duration (patch, grp, hero_id, position, bucket, games, wins)
+        select ${patch}, grp, hero_id, pos, (duration_s / 300)::smallint, count(*), count(*) filter (where win)
+        from _p p ${POS} group by 1, 2, 3, 4, 5`);
+
+      // First purchase of each core item after the horn, bucketed into early/mid/late.
+      await run(sql`
+        insert into agg_hero_item (patch, grp, hero_id, position, slot, item_id, games, wins, median_time_s)
+        select ${patch}, grp, hero_id, pos,
+          case when t <= ${EARLY_END} then 'early' when t <= ${MID_END} then 'mid' else 'late' end,
+          item, count(*), count(*) filter (where win), percentile_disc(0.5) within group (order by t)
+        from (
+          select p.grp, p.hero_id, pos, p.match_id, p.slot, p.win, u.item, min(u.t) as t
+          from _p p ${POS}
+          cross join lateral unnest(p.purchase_item_ids, p.purchase_times) as u(item, t)
+          where p.is_parsed and u.t > 0 and u.item = any(${intArray(coreIds)})
+          group by 1, 2, 3, 4, 5, 6, 7
+        ) firsts
+        group by 1, 2, 3, 4, 5, 6 having count(*) >= 3`);
+
+      await run(sql`
+        insert into agg_hero_start_set (patch, grp, hero_id, position, items, games, wins)
+        select ${patch}, grp, hero_id, pos, s.items, count(*), count(*) filter (where win)
+        from _p p ${POS}
+        cross join lateral (
+          select array_agg(u.item order by u.item) as items
+          from unnest(p.purchase_item_ids, p.purchase_times) as u(item, t) where u.t <= 0
+        ) s
+        where p.is_parsed and s.items is not null
+        group by 1, 2, 3, 4, 5 having count(*) >= 3`);
+
+      await run(sql`
+        insert into agg_hero_skill_build (patch, grp, hero_id, position, build, games, wins)
+        select ${patch}, grp, hero_id, pos, skill_ability_ids[1:10], count(*), count(*) filter (where win)
+        from _p p ${POS} where cardinality(p.skill_ability_ids) >= 10
+        group by 1, 2, 3, 4, 5 having count(*) >= 3`);
+
+      await run(sql`
+        insert into agg_hero_ability_points (patch, grp, hero_id, position, ability_id, avg_points_at12, games)
+        with pl as (
+          select p.grp, p.hero_id, pos, p.skill_ability_ids[1:12] as s
+          from _p p ${POS} where cardinality(p.skill_ability_ids) >= 12
+        ), n as (select grp, hero_id, pos, count(*) as n from pl group by 1, 2, 3)
+        select ${patch}, pl.grp, pl.hero_id, pl.pos, a, (count(*)::real / n.n), n.n
+        from pl cross join lateral unnest(pl.s) as a
+        join n on n.grp = pl.grp and n.hero_id = pl.hero_id and n.pos = pl.pos
+        where not (a = any(${intArray(talentIds)}))
+        group by pl.grp, pl.hero_id, pl.pos, a, n.n`);
+
+      await run(sql`
+        insert into agg_hero_talent (patch, grp, hero_id, position, ability_id, games, wins)
+        select ${patch}, grp, hero_id, pos, a, count(*), count(*) filter (where win)
+        from _p p ${POS} cross join lateral unnest(p.skill_ability_ids) as a
+        where a = any(${intArray(talentIds)})
+        group by 1, 2, 3, 4, 5`);
+
+      await run(sql`
+        insert into agg_hero_pair (patch, grp, hero_id, other_hero_id, relation, games, wins)
+        select ${patch}, a.grp, a.hero_id, b.hero_id,
+          case when a.is_radiant = b.is_radiant then 'ally' else 'enemy' end,
+          count(*), count(*) filter (where a.win)
+        from _p a join _p b on b.match_id = a.match_id and b.grp = a.grp and b.slot <> a.slot
+        group by 1, 2, 3, 4, 5`);
+
+      await run(sql`
+        insert into agg_lane_matchup (patch, grp, hero_id, position, opp_hero_id, games, lane_wins, lane_draws, wins)
+        select ${patch}, p.grp, p.hero_id, pos, b.hero_id, count(*),
+          count(*) filter (where p.lane_outcome in ('win', 'stomp_win')),
+          count(*) filter (where p.lane_outcome = 'draw'),
+          count(*) filter (where p.win)
+        from _p p ${POS}
+        join _p b on b.match_id = p.match_id and b.grp = p.grp and b.is_radiant <> p.is_radiant and b.map_lane = p.map_lane
+        where p.is_parsed and p.map_lane is not null and p.lane_outcome is not null
+        group by 1, 2, 3, 4, 5`);
+    });
+    console.log(`[aggregate] ${patch} rebuilt in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  }
+  return list;
+}
+
+async function patchesNeedingRebuild(db: Db): Promise<string[]> {
+  const [current] = await db.select({ v: patches.majorVersion }).from(patches).orderBy(desc(patches.releasedAt)).limit(1);
+  const recent = await db.execute<{ v: string }>(sql`
+    select distinct pa.major_version as v from matches m join patches pa on pa.id = m.patch_id
+    where m.ingested_at > now() - interval '6 hours' or m.details_fetched_at > now() - interval '6 hours'`);
+  return [...new Set([current?.v, ...[...recent].map((r) => r.v)].filter((v): v is string => !!v))];
+}

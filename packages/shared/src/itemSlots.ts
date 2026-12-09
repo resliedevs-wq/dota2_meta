@@ -15,3 +15,17 @@ export function itemSlotFor(purchaseTimeS: number): ItemSlot {
   if (purchaseTimeS <= 30 * 60) return 'mid';
   return 'late';
 }
+
+/**
+ * Items worth showing in the early/mid/late slots. Recipes and consumables never count;
+ * components and secret-shop parts only when they are big standalone buys (Blink, Gem, …).
+ * Starting items are shown as whole sets instead and are not filtered.
+ */
+export function isCoreItem(item: { name: string; qual: string | null; cost: number | null }): boolean {
+  if (item.name.startsWith('recipe_')) return false;
+  const qual = item.qual ?? '';
+  if (qual.startsWith('consumable')) return false;
+  if (!qual) return false; // neutral items and event items have no shop quality
+  if (qual === 'component' || qual === 'secret_shop') return (item.cost ?? 0) >= 2000;
+  return true;
+}

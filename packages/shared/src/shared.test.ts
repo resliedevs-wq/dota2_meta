@@ -45,3 +45,31 @@ describe('isEuRegion', () => {
     expect(isEuRegion(null)).toBe(false);
   });
 });
+
+import { isCoreItem } from './index.ts';
+describe('isCoreItem', () => {
+  it('keeps finished items and big components only', () => {
+    expect(isCoreItem({ name: 'black_king_bar', qual: 'epic', cost: 4050 })).toBe(true);
+    expect(isCoreItem({ name: 'power_treads', qual: 'common', cost: 1400 })).toBe(true);
+    expect(isCoreItem({ name: 'blink', qual: 'component', cost: 2250 })).toBe(true);
+    expect(isCoreItem({ name: 'boots', qual: 'component', cost: 500 })).toBe(false);
+    expect(isCoreItem({ name: 'ward_sentry', qual: 'consumable', cost: 50 })).toBe(false);
+    expect(isCoreItem({ name: 'recipe_magic_wand', qual: null, cost: 150 })).toBe(false);
+  });
+});
+
+import { expectedPairWinRate, shrink, wilsonLower } from './index.ts';
+describe('stats', () => {
+  it('expected pair win rate', () => {
+    expect(expectedPairWinRate(0.5, 0.5, 'ally')).toBeCloseTo(0.5);
+    expect(expectedPairWinRate(0.55, 0.5, 'enemy')).toBeCloseTo(0.55);
+    expect(expectedPairWinRate(0.55, 0.55, 'ally')).toBeGreaterThan(0.55);
+    expect(expectedPairWinRate(0.55, 0.55, 'enemy')).toBeCloseTo(0.5);
+  });
+  it('shrink and wilson', () => {
+    expect(shrink(10, 10, 0.5, 10)).toBeCloseTo(0.75);
+    expect(shrink(0, 0, 0.5, 10)).toBe(0.5);
+    expect(wilsonLower(50, 100)).toBeLessThan(0.5);
+    expect(wilsonLower(0, 0)).toBe(0);
+  });
+});
