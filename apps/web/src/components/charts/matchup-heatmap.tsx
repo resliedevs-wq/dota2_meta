@@ -11,7 +11,7 @@ export interface MatrixHero { id: number; name: string; slug: string; img: strin
 const SATURATE = 0.08;
 const LABEL_W = 116;
 const HEADER_H = 104;
-const MIN_CELL = 9;
+const MIN_CELL = 8;
 
 /**
  * Hero × hero heatmap. Rows are "this hero", columns "against / with that hero". A cell shows how

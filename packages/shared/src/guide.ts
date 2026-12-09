@@ -45,8 +45,22 @@ export interface GuideData {
   lane: { games: number; laneScore: number; drawRate: number; easiest: GuideLaneOpponent[]; hardest: GuideLaneOpponent[] } | null;
 }
 
-/** Minimum games before a guide is built, and below which it is flagged as a small sample. */
-export const GUIDE_THRESHOLDS: Record<RankGroup, { minGames: number; lowSample: number; minPairGames: number; minLaneGames: number }> = {
-  divine_plus: { minGames: 50, lowSample: 200, minPairGames: 15, minLaneGames: 5 },
-  top1000: { minGames: 20, lowSample: 100, minPairGames: 8, minLaneGames: 3 },
+/**
+ * Minimum games before a guide is built. `lowSampleFloor`/`lowSample` bound the adaptive
+ * "few games" threshold (see lowSampleThreshold).
+ */
+export const GUIDE_THRESHOLDS: Record<RankGroup, { minGames: number; lowSampleFloor: number; lowSample: number; minPairGames: number; minLaneGames: number }> = {
+  divine_plus: { minGames: 50, lowSampleFloor: 100, lowSample: 200, minPairGames: 15, minLaneGames: 5 },
+  top1000: { minGames: 20, lowSampleFloor: 50, lowSample: 100, minPairGames: 8, minLaneGames: 3 },
 };
+
+/**
+ * Games below which a hero counts as "few games": half the average hero's game count in the group
+ * (10 heroes per match over ~127 heroes), clamped to [lowSampleFloor, lowSample]. It starts low while
+ * a patch has little data and tightens to the full threshold (±7 win-rate points at 200 games) as it fills.
+ */
+export function lowSampleThreshold(grp: RankGroup, groupMatches: number): number {
+  const th = GUIDE_THRESHOLDS[grp];
+  const half = Math.round((groupMatches * 10) / 127 / 2);
+  return Math.min(th.lowSample, Math.max(th.lowSampleFloor, half));
+}

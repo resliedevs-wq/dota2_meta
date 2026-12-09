@@ -73,3 +73,14 @@ describe('stats', () => {
     expect(wilsonLower(0, 0)).toBe(0);
   });
 });
+
+describe('lowSampleThreshold', () => {
+  it('starts at the floor with little data and tightens to the cap', async () => {
+    const { lowSampleThreshold } = await import('./guide.ts');
+    expect(lowSampleThreshold('divine_plus', 0)).toBe(100);
+    expect(lowSampleThreshold('divine_plus', 1425)).toBe(100);
+    expect(lowSampleThreshold('divine_plus', 3810)).toBe(150);
+    expect(lowSampleThreshold('divine_plus', 100_000)).toBe(200);
+    expect(lowSampleThreshold('top1000', 10)).toBe(50);
+  });
+});

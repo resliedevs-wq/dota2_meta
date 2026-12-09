@@ -96,8 +96,8 @@ export default async function HeroPage({ params, searchParams }: Props) {
       )}
 
       {big && big.big.games > 0 && (
-        <Section title="Big names" note={`${big.big.games} game${big.big.games === 1 ? '' : 's'} by ${big.big.players} pro / top-100 player${big.big.players === 1 ? '' : 's'} · vs ${big.base.games.toLocaleString('en')} other Divine+ games`}>
-          <div id="big-names" className="scroll-mt-4 rounded-lg border border-line bg-panel p-4">
+        <Section title="Pros" note={`${big.big.games} game${big.big.games === 1 ? '' : 's'} by ${big.big.players} pro / top-100 player${big.big.players === 1 ? '' : 's'} · vs ${big.base.games.toLocaleString('en')} other Divine+ games`}>
+          <div id="pros" className="scroll-mt-4 rounded-lg border border-line bg-panel p-4">
             {bigEnough && big.items.length ? (
               <ItemCompare bigGames={big.big.games} baseGames={big.base.games} rows={big.items.slice(0, 14).map((i) => {
                 const it = itemsById.get(i.itemId);
@@ -105,8 +105,8 @@ export default async function HeroPage({ params, searchParams }: Props) {
               })} />
             ) : (
               <p className="text-sm text-muted">
-                Not enough yet to compare: needs {MIN_BIG_GAMES} games from {MIN_BIG_PLAYERS}+ different big names.{' '}
-                <Link href="/big-names" className="underline hover:text-text">All big-name differences →</Link>
+                Not enough yet to compare: needs {MIN_BIG_GAMES} games from {MIN_BIG_PLAYERS}+ different pros.{' '}
+                <Link href="/pros" className="underline hover:text-text">All pro differences →</Link>
               </p>
             )}
           </div>

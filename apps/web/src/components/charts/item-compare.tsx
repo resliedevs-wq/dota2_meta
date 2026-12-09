@@ -27,20 +27,20 @@ function Mark({ kind, size = 10 }: { kind: 'base' | 'big'; size?: number }) {
 export function ItemCompareLegend() {
   return (
     <div className="flex flex-wrap items-center gap-4 text-xs text-muted">
-      <span className="inline-flex items-center gap-1.5"><Mark kind="big" /> Big names</span>
+      <span className="inline-flex items-center gap-1.5"><Mark kind="big" /> Pros</span>
       <span className="inline-flex items-center gap-1.5"><Mark kind="base" /> Rest of Divine+</span>
       <span>★ = significant difference</span>
     </div>
   );
 }
 
-/** Dumbbell rows: share of games in which each item is bought, big names vs the rest of Divine+. */
+/** Dumbbell rows: share of games in which each item is bought, pros vs the rest of Divine+. */
 export function ItemCompare({ rows, bigGames, baseGames }: { rows: ItemCompareRow[]; bigGames: number; baseGames: number }) {
   const [hover, setHover] = useState<number | null>(null);
   return (
     <div className="space-y-3">
       <ItemCompareLegend />
-      <ul className="space-y-0.5" aria-label="Item purchase rates, big names versus the rest of Divine+">
+      <ul className="space-y-0.5" aria-label="Item purchase rates, pros versus the rest of Divine+">
         {rows.map((r) => {
           const lo = Math.min(r.bigShare, r.baseShare);
           const hi = Math.max(r.bigShare, r.baseShare);
@@ -67,7 +67,7 @@ export function ItemCompare({ rows, bigGames, baseGames }: { rows: ItemCompareRo
               {open && (
                 <div role="status" className="pointer-events-none absolute right-0 top-full z-10 mt-1 w-64 rounded-md border border-line bg-panel-2 px-3 py-2 text-xs shadow-lg">
                   <div className="mb-1 font-semibold">{r.name}</div>
-                  <TipRow label="Big names buy it" value={`${pct(r.bigShare)} (${r.bigGames} of ${bigGames})`} />
+                  <TipRow label="Pros buy it" value={`${pct(r.bigShare)} (${r.bigGames} of ${bigGames})`} />
                   <TipRow label="Rest of Divine+" value={`${pct(r.baseShare)} of ${baseGames.toLocaleString('en')}`} />
                   {timing != null && <TipRow label="Median timing" value={`${mmss(r.bigMedianS!)} vs ${mmss(r.baseMedianS!)}`} />}
                   <TipRow label="p-value" value={r.p < 0.001 ? '< 0.001' : r.p.toFixed(3)} />

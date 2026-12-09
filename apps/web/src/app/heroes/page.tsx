@@ -1,4 +1,4 @@
-import { GUIDE_THRESHOLDS } from '@dm/shared';
+import { lowSampleThreshold } from '@dm/shared';
 import { Filters } from '@/components/filters';
 import { HeroTable, type HeroTableRow } from '@/components/hero-table';
 import { currentPatch, groupTotals, heroMap, heroStats } from '@/lib/data';
@@ -16,8 +16,9 @@ export default async function HeroesPage({ searchParams }: { searchParams: Promi
   if (!patch) return <p className="text-muted">No data yet.</p>;
 
   const [stats, heroes, totals] = await Promise.all([heroStats(patch, grp, position), heroMap(), groupTotals(patch, grp)]);
-  const th = GUIDE_THRESHOLDS[grp];
+  
   const matches = totals?.matches ?? 0;
+  const lowSample = lowSampleThreshold(grp, matches);
 
   const rows: HeroTableRow[] = stats.map((s) => {
     const h = heroes.get(s.heroId);
@@ -30,7 +31,7 @@ export default async function HeroesPage({ searchParams }: { searchParams: Promi
       pickRate: position === 0 ? s.games / Math.max(1, matches) : s.games / Math.max(1, s.allGames),
       banRate: position === 0 ? s.bans / Math.max(1, matches) : null,
       laneScore: s.laneGames >= 10 ? (s.laneWins + 0.5 * s.laneDraws) / s.laneGames : null,
-      lowSample: s.games < th.lowSample,
+      lowSample: s.games < lowSample,
     };
   });
   const query = `?grp=${grp}${position ? `&pos=${position}` : ''}`;
@@ -53,7 +54,7 @@ export default async function HeroesPage({ searchParams }: { searchParams: Promi
       )}
       <p className="text-xs text-muted">
         Lane = lane win rate (draws count half). {position === 0 ? 'Pick rate = share of matches with the hero.' : 'Played here = share of the hero’s games at this position.'}{' '}
-        “Few games” = under {th.lowSample} games.
+        “Few games” = under {lowSample} games.
       </p>
     </div>
   );

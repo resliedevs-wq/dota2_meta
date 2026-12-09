@@ -42,7 +42,8 @@ export default async function MatchupsPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
       {heroes.length ? (
-        <div className="rounded-lg border border-line bg-panel p-4">
+        // Breaks out of the page column to the full window width so all 127 columns fit without scrolling.
+        <div className="relative left-1/2 w-[calc(100vw-3rem)] -translate-x-1/2 rounded-lg border border-line bg-panel p-3 sm:p-4">
           <MatchupHeatmap heroes={heroes} games={matrix.games} wins={matrix.wins} relation={relation} query={`?grp=${grp}`} />
         </div>
       ) : (

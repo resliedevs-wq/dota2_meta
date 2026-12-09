@@ -70,7 +70,7 @@ The worker container uses host networking because the gateway listens on loopbac
 gateway key restricted to the writer model from `secrets/llm_key`
 (`magpie gateway-key add dota2-meta-writer`, then `magpie gateway-key models <id> codex/gpt-6.2-sol`).
 
-## Big names
+## Pros
 
 `/big-names` follows verified pros (OpenDota's pro directory, refreshed daily) plus EU top-100
 leaderboard players. We already store every EU Divine+ game, so their EU games are all there. Per hero

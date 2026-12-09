@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { GUIDE_THRESHOLDS } from '@dm/shared';
+import { lowSampleThreshold } from '@dm/shared';
 import { TierScatter, type TierPoint } from '@/components/charts/tier-scatter';
 import { Filters } from '@/components/filters';
 import { currentPatch, groupTotals, heroMap, heroStats } from '@/lib/data';
@@ -18,7 +18,8 @@ export default async function TierListPage({ searchParams }: { searchParams: Pro
 
   const [stats, heroes, totals] = await Promise.all([heroStats(patch, grp, position), heroMap(), groupTotals(patch, grp)]);
   const matches = totals?.matches ?? 0;
-  const th = GUIDE_THRESHOLDS[grp];
+  const lowSample = lowSampleThreshold(grp, matches);
+  
   const points: TierPoint[] = stats.map((s) => {
     const h = heroes.get(s.heroId);
     return {
@@ -26,7 +27,7 @@ export default async function TierListPage({ searchParams }: { searchParams: Pro
       games: s.games, wins: s.wins, winRate: s.wins / s.games,
       // Share of all matches with this hero (in this position), so positions compare on one scale.
       pickRate: s.games / Math.max(1, matches),
-      lowSample: s.games < th.lowSample,
+      lowSample: s.games < lowSample,
     };
   });
   const query = `?grp=${grp}${position ? `&pos=${position}` : ''}`;
@@ -50,7 +51,7 @@ export default async function TierListPage({ searchParams }: { searchParams: Pro
         <p className="rounded-lg border border-line bg-panel p-6 text-muted">No matches in this group yet. Data collection runs continuously; check back later.</p>
       )}
       <p className="text-xs text-muted">
-        Top-right heroes are popular and winning; top-left are strong but under-picked. Hollow dots have fewer than {th.lowSample} games.
+        Top-right heroes are popular and winning; top-left are strong but under-picked. Hollow dots have fewer than {lowSample} games.
         Hover a dot for numbers, click it for the guide, or see the <Link href={`/heroes${query}`} className="underline hover:text-text">table view</Link>.
       </p>
     </div>

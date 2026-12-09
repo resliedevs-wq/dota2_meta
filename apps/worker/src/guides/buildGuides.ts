@@ -2,7 +2,7 @@ import {
   aggGroupTotals, aggHero, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
   aggHeroStartSet, aggHeroTalent, aggLaneMatchup, guides, heroAbilities, type Db,
 } from '@dm/db';
-import { GUIDE_THRESHOLDS, RANK_GROUPS, type RankGroup } from '@dm/shared';
+import { GUIDE_THRESHOLDS, lowSampleThreshold, RANK_GROUPS, type RankGroup } from '@dm/shared';
 import { eq } from 'drizzle-orm';
 import { buildGuide, type GuideInput, type HeroRow } from './buildGuide.ts';
 
@@ -56,6 +56,7 @@ export async function buildGuides(db: Db, patch: string) {
   for (const { id: grp } of RANK_GROUPS) {
     const th = GUIDE_THRESHOLDS[grp as RankGroup];
     const groupMatches = totals.find((t) => t.grp === grp)?.matches ?? 0;
+    const lowSample = lowSampleThreshold(grp as RankGroup, groupMatches);
     const heroWinRates = new Map(heroRows.filter((r) => r.grp === grp && r.position === 0 && r.games > 0).map((r) => [r.heroId, r.wins / r.games]));
 
     for (const r of heroRows) {
@@ -79,7 +80,7 @@ export async function buildGuides(db: Db, patch: string) {
       };
       out.push({
         patch, grp, heroId: r.heroId, position: r.position,
-        sampleSize: r.games, lowSample: r.games < th.lowSample, data: buildGuide(input), summary: null,
+        sampleSize: r.games, lowSample: r.games < lowSample, data: buildGuide(input), summary: null,
       });
     }
   }

@@ -23,9 +23,9 @@ export default async function Home() {
   const enough = stats.filter((s) => s.games >= GUIDE_THRESHOLDS.divine_plus.minGames);
 
   // Rank by the lower bound of the win rate, so a hero with few lucky games doesn't top the list.
-  const best = enough.toSorted((a, b) => wilsonLower(b.wins, b.games) - wilsonLower(a.wins, a.games)).slice(0, 8);
-  const picked = stats.toSorted((a, b) => b.allGames - a.allGames).slice(0, 8);
-  const banned = stats.toSorted((a, b) => b.bans - a.bans).slice(0, 8);
+  const best = enough.toSorted((a, b) => wilsonLower(b.wins, b.games) - wilsonLower(a.wins, a.games)).slice(0, 15);
+  const picked = stats.toSorted((a, b) => b.allGames - a.allGames).slice(0, 15);
+  const banned = stats.toSorted((a, b) => b.bans - a.bans).slice(0, 15);
 
   const list = (title: string, rows: typeof stats, value: (s: (typeof stats)[number]) => React.ReactNode) => (
     <div className="rounded-lg border border-line bg-panel p-4">
@@ -36,7 +36,7 @@ export default async function Home() {
           const h = heroes.get(s.heroId);
           return (
             <li key={s.heroId} className="flex items-center gap-2 text-sm">
-              <span className="w-4 text-right text-xs text-muted">{i + 1}</span>
+              <span className="w-5 text-right text-xs tabular-nums text-muted">{i + 1}</span>
               <HeroImg hero={h} size="sm" />
               <Link href={`/heroes/${h?.slug}`} className="flex-1 truncate hover:text-accent">{h?.localizedName}</Link>
               <span className="tabular-nums">{value(s)}</span>

@@ -7,9 +7,9 @@ import { currentPatch, heroMap, itemMap } from '@/lib/data';
 import { mmss, parsePosition, pct, POSITIONS, positionLabel, signedPct, wrClass } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Big names' };
+export const metadata = { title: 'Pros' };
 
-export default async function BigNamesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function ProsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const position = parsePosition(sp.pos);
   const patch = await currentPatch();
@@ -29,7 +29,7 @@ export default async function BigNamesPage({ searchParams }: { searchParams: Pro
     <div className="overflow-x-auto rounded-lg border border-line">
       <table className={`w-full text-sm ${muted ? 'text-muted' : ''}`}>
         <thead className="bg-panel-2 text-left text-xs uppercase tracking-wide text-muted">
-          <tr><th className="px-3 py-2">Hero</th><th className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Big names</th><th className="px-3 py-2 text-right">Rest of Divine+</th><th className="px-3 py-2 text-right">Difference</th><th className="px-3 py-2 text-right">Median timing</th></tr>
+          <tr><th className="px-3 py-2">Hero</th><th className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Pros</th><th className="px-3 py-2 text-right">Rest of Divine+</th><th className="px-3 py-2 text-right">Difference</th><th className="px-3 py-2 text-right">Median timing</th></tr>
         </thead>
         <tbody>
           {rows.map(({ hero, item }) => {
@@ -38,7 +38,7 @@ export default async function BigNamesPage({ searchParams }: { searchParams: Pro
             return (
               <tr key={`${hero.heroId}:${item.itemId}`} className="border-t border-line bg-panel">
                 <td className="px-3 py-2">
-                  <Link href={`/heroes/${h?.slug}${position ? `?pos=${position}` : ''}#big-names`} className="flex items-center gap-2 hover:underline">
+                  <Link href={`/heroes/${h?.slug}${position ? `?pos=${position}` : ''}#pros`} className="flex items-center gap-2 hover:underline">
                     <HeroImg hero={h} size="sm" /> <span className="whitespace-nowrap">{h?.localizedName}</span>
                   </Link>
                 </td>
@@ -61,32 +61,32 @@ export default async function BigNamesPage({ searchParams }: { searchParams: Pro
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Big names</h1>
+          <h1 className="text-2xl font-bold">Pros</h1>
           <p className="text-sm text-muted">
             Patch {patch} · {positionLabel(position)} · {totals.pros} verified pros{totals.leaderboard ? ` + EU top-100 players we’ve identified` : ''} · their EU Divine+ games vs everyone else’s
           </p>
         </div>
         <Segmented options={POSITIONS.map((p) => ({ key: String(p.id), label: p.id === 0 ? 'All' : `${p.id} · ${p.label}` }))}
-          active={String(position)} href={(p) => `/big-names${p !== '0' ? `?pos=${p}` : ''}`} />
+          active={String(position)} href={(p) => `/pros${p !== '0' ? `?pos=${p}` : ''}`} />
       </div>
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Tile label="Big names seen" value={followed.seen} hint="Followed players in this patch’s games" />
+        <Tile label="Pros seen" value={followed.seen} hint="Followed players in this patch’s games" />
         <Tile label="Their games" value={bigGames.toLocaleString('en')} hint="Parsed, with item timings" />
-        <Tile label="Heroes compared" value={compared.length} hint={`≥${MIN_BIG_GAMES} games by ≥${MIN_BIG_PLAYERS} big names`} />
+        <Tile label="Heroes compared" value={compared.length} hint={`≥${MIN_BIG_GAMES} games by ≥${MIN_BIG_PLAYERS} pros`} />
         <Tile label="Significant differences" value={significant.length} />
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-xl font-semibold">Where big names build differently</h2>
+        <h2 className="text-xl font-semibold">Where pros build differently</h2>
         <p className="text-sm text-muted">
           Share of games in which an item is bought at all (after the horn). Listed when the gap is at least {Math.round(MIN_DIFF * 100)} points
           and stays significant after correcting for the hundreds of hero × item comparisons (Fisher’s exact test, Benjamini–Hochberg at a 5% false-discovery rate).
         </p>
         {significant.length ? <DiffTable rows={significant} /> : (
           <div className="rounded-lg border border-line bg-panel p-4 text-sm text-muted">
-            No significant differences yet: big names have only played {bigGames.toLocaleString('en')} parsed games this patch, and a hero needs
-            at least {MIN_BIG_GAMES} games from {MIN_BIG_PLAYERS}+ different big names to be compared. This fills in as data (and the 7.42a history backfill) comes in.
+            No significant differences yet: pros have only played {bigGames.toLocaleString('en')} parsed games this patch, and a hero needs
+            at least {MIN_BIG_GAMES} games from {MIN_BIG_PLAYERS}+ different pros to be compared. This fills in as data (and the 7.42a history backfill) comes in.
           </div>
         )}
         {leads.length > 0 && (
@@ -102,7 +102,7 @@ export default async function BigNamesPage({ searchParams }: { searchParams: Pro
         <div className="overflow-x-auto rounded-lg border border-line">
           <table className="w-full text-sm">
             <thead className="bg-panel-2 text-left text-xs uppercase tracking-wide text-muted">
-              <tr><th className="px-3 py-2">Hero</th><th className="px-3 py-2 text-right">Big-name games</th><th className="px-3 py-2 text-right">Different players</th><th className="px-3 py-2 text-right">Their win rate</th><th className="px-3 py-2 text-right">Divine+ win rate</th></tr>
+              <tr><th className="px-3 py-2">Hero</th><th className="px-3 py-2 text-right">Pro games</th><th className="px-3 py-2 text-right">Different players</th><th className="px-3 py-2 text-right">Their win rate</th><th className="px-3 py-2 text-right">Divine+ win rate</th></tr>
             </thead>
             <tbody>
               {mostPlayed.map((h) => {
@@ -111,7 +111,7 @@ export default async function BigNamesPage({ searchParams }: { searchParams: Pro
                 const baseWr = h.base.games ? h.base.wins / h.base.games : null;
                 return (
                   <tr key={h.heroId} className="border-t border-line bg-panel">
-                    <td className="px-3 py-2"><Link href={`/heroes/${hero?.slug}#big-names`} className="flex items-center gap-2 hover:underline"><HeroImg hero={hero} size="sm" /> {hero?.localizedName}</Link></td>
+                    <td className="px-3 py-2"><Link href={`/heroes/${hero?.slug}#pros`} className="flex items-center gap-2 hover:underline"><HeroImg hero={hero} size="sm" /> {hero?.localizedName}</Link></td>
                     <td className="px-3 py-2 text-right tabular-nums">{h.big.games}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{h.big.players}</td>
                     <td className={`px-3 py-2 text-right tabular-nums ${h.big.games >= 20 ? wrClass(wr) : ''}`}>{pct(wr)}</td>
@@ -127,7 +127,7 @@ export default async function BigNamesPage({ searchParams }: { searchParams: Pro
       <section className="space-y-2">
         <h2 className="text-xl font-semibold">Pros seen this patch</h2>
         <p className="text-sm text-muted">
-          Verified pros (OpenDota’s pro directory) with public match data. {followed.seen - followed.listed.length > 0 && `${followed.seen - followed.listed.length} more big names (hidden profiles or leaderboard players) count toward the numbers above but aren’t listed.`}
+          Verified pros (OpenDota’s pro directory) with public match data. {followed.seen - followed.listed.length > 0 && `${followed.seen - followed.listed.length} more pros (hidden profiles or leaderboard players) count toward the numbers above but aren’t listed.`}
         </p>
         {followed.listed.length ? (
           <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
