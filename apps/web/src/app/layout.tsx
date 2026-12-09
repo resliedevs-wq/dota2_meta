@@ -10,6 +10,7 @@ export const metadata: Metadata = {
 
 const nav = [
   { href: '/', label: 'Meta' },
+  { href: '/heroes', label: 'Heroes' },
   { href: '/patches', label: 'Patches' },
   { href: '/status', label: 'Status' },
 ];
@@ -19,10 +20,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body className="min-h-screen font-sans antialiased">
         <header className="border-b border-line bg-panel">
-          <div className="mx-auto flex max-w-6xl items-center gap-6 px-4 py-3">
+          <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3 sm:gap-6">
             <Link href="/" className="flex items-center gap-2 font-semibold">
               <span className="grid size-7 place-items-center rounded-md bg-accent text-xs font-bold text-white">DM</span>
-              Dota 2 EU Meta
+              <span className="hidden sm:inline">Dota 2 EU Meta</span>
             </Link>
             <nav className="flex gap-4 text-sm text-muted">
               {nav.map((n) => (

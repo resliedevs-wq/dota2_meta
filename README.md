@@ -5,8 +5,9 @@
 A private website for EU high-rank Dota 2 meta: hero guides (items in 4 time slots, skill builds,
 facets, best/worst teammates and opponents), laning data and official patch tracking.
 
-**Status:** Phases 1–3 done: database, game-data sync, patch monitor, website shell, the
-match-collection pipeline, and hourly aggregation + guide generation. Hero pages (Phase 4) come next.
+**Status:** Phases 1–4 done: database, game-data sync, patch monitor, website shell, the
+match-collection pipeline, hourly aggregation + guide generation, and the hero table and hero
+guide pages. Charts (Phase 5) come next.
 
 ## How match data flows
 
