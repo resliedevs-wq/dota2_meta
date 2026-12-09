@@ -53,8 +53,8 @@ and both rank groups, then writes one guide per hero × position × rank group t
   `ITEM_OD_MIN_MATCHES` (15,000 ≈ 150 games for the median hero role) OpenDota-parsed matches in the patch, its item timings and starting sets
   come only from those; until then from STRATZ. The status page shows the active source. The Pros
   comparison stays on STRATZ. `OD_CATCHUP_CALLS=10000 pnpm job od-catchup` starts a one-off catch-up:
-  that many paid lookups (≈ $1; default: every eligible match) as fast as the client allows, past the
-  daily limits; it stops by itself when spent. Preview the picks from the sample next to the live ones:
+  that many paid lookups (≈ $1; the amount is required) as fast as the client allows, past the daily
+  limits; it stops by itself when spent. It's CLI-only: the worker never runs it. Preview the picks from the sample next to the live ones:
   `npx tsx src/writer/picksPreview.ts <heroId>:<position> … --od`.
 - **Skills**: most common order for levels 1–10, which ability is maxed first, talent pick rates.
 - **Teammates / opponents**: win rate together vs. what both heroes' own win rates predict,

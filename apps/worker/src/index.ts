@@ -15,7 +15,9 @@ await boss.start();
 
 const trigger = async (name: string) => { await boss.send(name, {}, { singletonKey: name }); };
 
-for (const job of jobs) {
+// Manual jobs (e.g. a paid catch-up) only ever run from the CLI, never from the worker.
+const workerJobs = jobs.filter((j) => !j.manual);
+for (const job of workerJobs) {
   await boss.createQueue(job.name);
   if (job.cron) await boss.schedule(job.name, job.cron, {}, { tz: 'UTC' });
   await boss.work(job.name, async () => {
@@ -31,12 +33,12 @@ for (const job of jobs) {
 }
 
 // Run the scheduled jobs once at startup so a fresh install has data immediately.
-for (const job of jobs) await trigger(job.name);
+for (const job of workerJobs) await trigger(job.name);
 
 let stopping = false;
 const loops = createLoops(db, services);
 const running = Object.entries(loops).map(([name, iterate]) => runLoop(db, name, iterate, () => stopping));
-console.log(`[worker] jobs: ${jobs.map((j) => `${j.name}${j.cron ? ` (${j.cron})` : ''}`).join(', ')}; loops: ${Object.keys(loops).join(', ') || 'none'}`);
+console.log(`[worker] jobs: ${workerJobs.map((j) => `${j.name}${j.cron ? ` (${j.cron})` : ''}`).join(', ')}; loops: ${Object.keys(loops).join(', ') || 'none'}`);
 
 const shutdown = async () => {
   if (stopping) return;

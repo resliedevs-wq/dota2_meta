@@ -23,6 +23,8 @@ export interface JobDef {
   /** cron in UTC; undefined = only triggered by other jobs or by hand */
   cron?: string;
   run: (db: Db, ctx: JobContext) => Promise<unknown>;
+  /** CLI only (`pnpm job <name>`): the worker never schedules or runs it. */
+  manual?: boolean;
 }
 
 export const jobs: JobDef[] = [
@@ -61,6 +63,6 @@ export const jobs: JobDef[] = [
   { name: 'prune', cron: '40 3 * * *', run: (db) => prune(db) },
   // Runs at startup (no cron): plans the history backfill once; later runs are no-ops.
   { name: 'backfill-plan', run: (db) => planBackfill(db) },
-  // One-off OpenDota purchase-log catch-up (OD_CATCHUP_CALLS, default: every eligible match).
-  { name: 'od-catchup', run: (db) => startOdCatchup(db, Number(process.env.OD_CATCHUP_CALLS) || undefined) },
+  // One-off paid OpenDota purchase-log catch-up: OD_CATCHUP_CALLS lookups (required).
+  { name: 'od-catchup', manual: true, run: (db) => startOdCatchup(db, Number(process.env.OD_CATCHUP_CALLS)) },
 ];

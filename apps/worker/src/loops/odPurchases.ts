@@ -122,15 +122,15 @@ async function decrementCatchup(db: Db) {
 }
 
 /**
- * Starts a one-off catch-up: up to `calls` lookups (default: every match currently eligible) past the
- * daily cap, as fast as the client allows; it stops by itself when spent. ≈ $0.0001 per lookup.
+ * Starts a one-off catch-up: `calls` paid lookups past the daily limits, as fast as the client allows;
+ * it stops by itself when spent. ≈ $0.0001 per lookup. Replaces any catch-up still running.
  */
-export async function startOdCatchup(db: Db, calls?: number) {
+export async function startOdCatchup(db: Db, calls: number) {
+  if (!Number.isInteger(calls) || calls < 0) throw new Error('set OD_CATCHUP_CALLS to the number of paid lookups (e.g. 10000 ≈ $1)');
   const [row] = await db.execute<{ n: number }>(sql`
     select count(*)::int as n from matches
     where divine_plus and is_parsed and od_checked_at is null
       and start_time between now() - ${MAX_AGE}::interval and now() - ${MIN_AGE}::interval`);
-  const n = calls ?? row?.n ?? 0;
-  await mergeState(db, OD_PURCHASES_KEY, { catchupLeft: n });
-  return { catchupCalls: n, eligibleNow: row?.n ?? 0 };
+  await mergeState(db, OD_PURCHASES_KEY, { catchupLeft: calls });
+  return { catchupCalls: calls, eligibleNow: row?.n ?? 0 };
 }
