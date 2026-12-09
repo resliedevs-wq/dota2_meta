@@ -104,9 +104,11 @@ export function textWidth(text: string, size = 11, weight = 400, family?: string
 export const pctTick = (v: number, step: number) => `${(v * 100).toFixed(step < 0.01 ? 1 : 0)}%`;
 
 /** Floating tooltip positioned inside a `relative` chart container; flips to stay inside it. */
-export function Tooltip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
-  const left = x > width - 220 ? undefined : x + 14;
-  const right = x > width - 220 ? width - x + 14 : undefined;
+/** Hover card next to (x, y); opens to the right unless near the right edge, or on the given side. */
+export function Tooltip({ x, y, width, side, children }: { x: number; y: number; width: number; side?: 'left' | 'right'; children: ReactNode }) {
+  const onLeft = side ? side === 'left' : x > width - 220;
+  const left = onLeft ? undefined : x + 14;
+  const right = onLeft ? width - x + 14 : undefined;
   return (
     <div role="status" className="pointer-events-none absolute z-10 min-w-40 max-w-64 rounded-md border border-line bg-panel-2 px-3 py-2 text-xs text-text shadow-lg"
       style={{ left, right, top: Math.max(0, y - 12) }}>

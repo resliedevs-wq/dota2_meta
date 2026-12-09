@@ -23,6 +23,8 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hideFew, setHideFew] = useState(() => points.filter((p) => !p.lowSample).length >= 10);
   const [hover, setHover] = useState<TierPoint | null>(null);
+  /** Where the tooltip points (inner plot coords): the dot, or beside the label being hovered. */
+  const [anchor, setAnchor] = useState<{ x: number; y: number; side?: 'left' | 'right' } | null>(null);
   const mounted = useMounted();
 
   const [attrsOn, setAttrsOn] = useState<Set<AttrKey>>(() => new Set(ATTRS.map((a) => a.key)));
@@ -77,10 +79,21 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
   }, [mounted, shown, sx, sy, iw, ih, y0, y1]);
   const hiddenLabels = mounted ? shown.length - labels.length : 0;
 
+  // The hover overlay covers the plot plus the band above it where top labels can sit.
+  const OVER = { x: -RX, y: -M.top + 14 };
   function onMove(e: React.PointerEvent<SVGRectElement>) {
     const box = e.currentTarget.getBoundingClientRect();
-    const mx = e.clientX - box.left;
-    const my = e.clientY - box.top;
+    const mx = e.clientX - box.left + OVER.x;
+    const my = e.clientY - box.top + OVER.y;
+    // Pointer on a name label → that hero (labels never overlap, so the first hit is the only one).
+    const onLabel = labels.find((l) => mx >= l.x - 2 && mx <= l.x + l.w + 2 && my >= l.y - 1 && my <= l.y + l.h + 1);
+    if (onLabel) {
+      // Open beside the label so it doesn't cover it: to its right, or to its left near the right edge.
+      const fitsRight = M.left + onLabel.x + onLabel.w + 280 < width;
+      setHover(onLabel.p);
+      setAnchor(fitsRight ? { x: onLabel.x + onLabel.w, y: onLabel.y, side: 'right' } : { x: onLabel.x, y: onLabel.y, side: 'left' });
+      return;
+    }
     let best: TierPoint | null = null;
     let bestD = HIT * HIT;
     for (const p of shown) {
@@ -88,6 +101,7 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
       if (d < bestD) { bestD = d; best = p; }
     }
     setHover(best);
+    setAnchor(best && { x: sx(best.pickRate), y: sy(best.winRate) });
   }
 
   const fewCount = points.filter((p) => p.lowSample).length;
@@ -142,19 +156,19 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
             })}
             {labels.map((l) => (
               <text key={`l${l.p.heroId}`} x={l.anchor === 'end' ? l.x + l.w : l.x} y={l.y + l.h / 2} dy="0.32em" textAnchor={l.anchor}
-                fontSize={LABEL_SIZE} fill={l.p.lowSample ? C.axis : C.text} stroke={C.surface} strokeWidth={3} paintOrder="stroke">{l.p.name}</text>
+                fontSize={LABEL_SIZE} fontWeight={hover?.heroId === l.p.heroId ? 600 : 400} fill={hover?.heroId === l.p.heroId || !l.p.lowSample ? C.text : C.axis} stroke={C.surface} strokeWidth={3} paintOrder="stroke">{l.p.name}</text>
             ))}
             {hover && (
               <Marker shape={attrOf(hover.attr).shape} x={sx(hover.pickRate)} y={sy(hover.winRate)} r={R + 2} color={attrOf(hover.attr).color} ring={C.text} />
             )}
-            <rect x={-R} y={-R} width={iw + 2 * R} height={ih + 2 * R} fill="transparent"
+            <rect x={OVER.x} y={OVER.y} width={iw - 2 * OVER.x} height={ih + RX - OVER.y} fill="transparent"
               style={{ cursor: hover ? 'pointer' : 'default' }}
               onPointerMove={onMove} onPointerLeave={() => setHover(null)}
               onClick={() => hover && router.push(`/heroes/${hover.slug}${query}`)} />
           </g>
         </svg>
         {hover && (
-          <Tooltip x={M.left + sx(hover.pickRate)} y={M.top + sy(hover.winRate)} width={width}>
+          <Tooltip x={M.left + (anchor?.x ?? sx(hover.pickRate))} y={M.top + (anchor?.y ?? sy(hover.winRate))} side={anchor?.side} width={width}>
             <div className="mb-1.5 flex items-center gap-2 font-semibold">
               {hover.img && <img src={hover.img} alt="" className="h-5 w-9 rounded object-cover" />}
               {hover.name}
