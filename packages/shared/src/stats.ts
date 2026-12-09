@@ -25,3 +25,11 @@ export function wilsonLower(successes: number, n: number, z = 1.96): number {
 export function expectedPairWinRate(wrA: number, wrB: number, relation: 'ally' | 'enemy'): number {
   return relation === 'ally' ? sigmoid(logit(wrA) + logit(wrB)) : sigmoid(logit(wrA) - logit(wrB));
 }
+
+/** Pseudo-games of "no interaction" used when scoring hero pairs (synergy / counter). */
+export const PAIR_PRIOR_GAMES = 30;
+
+/** Pair advantage: shrunk pair win rate minus the no-interaction expectation (−0.5…+0.5). */
+export function pairAdvantage(wins: number, games: number, expected: number): number {
+  return shrink(wins, games, expected, PAIR_PRIOR_GAMES) - expected;
+}

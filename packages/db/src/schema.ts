@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, serial, smallint, text, timestamp,
+  bigint, boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, serial, smallint, text, timestamp,
 } from 'drizzle-orm/pg-core';
 
 // Column names are camelCase in TS and snake_case in Postgres (see `casing` in client.ts / drizzle.config.ts).
@@ -332,6 +332,22 @@ export const aggLaneMatchup = pgTable('agg_lane_matchup', {
   laneDraws: integer().notNull(),
   wins: integer().notNull(),
 }, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.oppHeroId] })]);
+
+/** Matches per UTC day (trend-chart denominators). A day can belong to two patches on release day. */
+export const aggGroupDaily = pgTable('agg_group_daily', {
+  patch: text().notNull(),
+  grp: text().notNull(),
+  day: date({ mode: 'string' }).notNull(),
+  matches: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.day] })]);
+
+/** Hero games and wins per UTC day (win-rate and pick-rate trends). */
+export const aggHeroDaily = pgTable('agg_hero_daily', {
+  ...aggKey,
+  day: date({ mode: 'string' }).notNull(),
+  games: integer().notNull(),
+  wins: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.day] })]);
 
 /** Generated guide per hero × position × rank group × patch. */
 export const guides = pgTable('guides', {

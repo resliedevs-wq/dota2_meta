@@ -1,0 +1,127 @@
+'use client';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+
+/**
+ * Chart tokens for the dark theme. Series and diverging colours come from the dataviz reference
+ * palette (dark steps), validated against the panel surface #161b22 with validate_palette.js.
+ */
+export const C = {
+  surface: '#161b22',
+  grid: '#2a313c',
+  axis: '#8b95a3',
+  text: '#e6e9ee',
+  series: '#338ced', // categorical slot 1 (blue)
+  reference: '#5b6573',
+  divNeg: '#eb6263', // diverging pole: red
+  divMid: '#383838', // diverging midpoint: neutral gray
+  divPos: '#338ced', // diverging pole: blue
+} as const;
+
+/** Width of a container element, kept in sync with ResizeObserver. */
+export function useWidth<T extends HTMLElement>(initial = 640) {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(initial);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => e && setWidth(Math.round(e.contentRect.width)));
+    ro.observe(el);
+    setWidth(Math.round(el.getBoundingClientRect().width));
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+/** "Nice" tick values covering [min, max] with roughly `count` steps. */
+export function niceTicks(min: number, max: number, count = 5): number[] {
+  if (!(max > min)) return [min];
+  const raw = (max - min) / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  const out: number[] = [];
+  for (let v = Math.ceil(min / step - 1e-9) * step; v <= max + 1e-9; v += step) out.push(Number(v.toPrecision(12)));
+  return out;
+}
+
+/** Expand [min, max] outward to tick boundaries. */
+export function niceDomain(min: number, max: number, count = 5): [number, number] {
+  if (!(max > min)) return [min - 0.01, max + 0.01];
+  const raw = (max - min) / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  return [Math.floor(min / step) * step, Math.ceil(max / step) * step];
+}
+
+export const linear = (d0: number, d1: number, r0: number, r1: number) => (v: number) =>
+  d1 === d0 ? (r0 + r1) / 2 : r0 + ((v - d0) / (d1 - d0)) * (r1 - r0);
+
+export const pctTick = (v: number, step: number) => `${(v * 100).toFixed(step < 0.01 ? 1 : 0)}%`;
+
+/** Floating tooltip positioned inside a `relative` chart container; flips to stay inside it. */
+export function Tooltip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
+  const left = x > width - 220 ? undefined : x + 14;
+  const right = x > width - 220 ? width - x + 14 : undefined;
+  return (
+    <div role="status" className="pointer-events-none absolute z-10 min-w-40 max-w-64 rounded-md border border-line bg-panel-2 px-3 py-2 text-xs text-text shadow-lg"
+      style={{ left, right, top: Math.max(0, y - 12) }}>
+      {children}
+    </div>
+  );
+}
+
+export function TipRow({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <span className="text-muted">{label}</span>
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
+}
+
+/* ── Colour interpolation in OKLab (perceptually even steps for the diverging scale) ── */
+
+type Lab = [number, number, number];
+const toLin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const fromLin = (c: number) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+
+function hexToOklab(hex: string): Lab {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => toLin(v / 255)) as [number, number, number];
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+function oklabToHex([L, a, b]: Lab): string {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const rgb = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ].map((c) => Math.round(Math.min(1, Math.max(0, fromLin(c))) * 255));
+  return `#${rgb.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Diverging colour for t in [−1, 1]: red ← gray → blue. */
+export function divergingScale(neg = C.divNeg, mid = C.divMid, pos = C.divPos) {
+  const [N, M, P] = [hexToOklab(neg), hexToOklab(mid), hexToOklab(pos)];
+  const cache = new Map<number, string>();
+  return (t: number) => {
+    const k = Math.round(Math.max(-1, Math.min(1, t)) * 50); // 101 discrete steps
+    let hex = cache.get(k);
+    if (!hex) {
+      const u = Math.abs(k) / 50;
+      const end = k < 0 ? N : P;
+      hex = oklabToHex([M[0] + (end[0] - M[0]) * u, M[1] + (end[1] - M[1]) * u, M[2] + (end[2] - M[2]) * u]);
+      cache.set(k, hex);
+    }
+    return hex;
+  };
+}

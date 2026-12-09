@@ -1,5 +1,5 @@
 import {
-  GUIDE_THRESHOLDS, GUIDE_VERSION, expectedPairWinRate, shrink,
+  GUIDE_THRESHOLDS, GUIDE_VERSION, expectedPairWinRate, pairAdvantage, shrink,
   type GuideData, type GuideItem, type GuidePair, type GuideLaneOpponent, type RankGroup,
 } from '@dm/shared';
 
@@ -32,7 +32,6 @@ export interface GuideInput {
 const ITEMS_PER_SLOT = 6;
 const ITEM_MIN_SHARE = 0.03;
 const ITEM_PRIOR_GAMES = 20;
-const PAIR_PRIOR_GAMES = 30;
 const LANE_PRIOR_GAMES = 10;
 const TOP_N = 5;
 const LANE_TOP_N = 3;
@@ -127,7 +126,7 @@ function pairs(input: GuideInput, relation: 'ally' | 'enemy', heroWr: number, mi
     .filter((p) => p.relation === relation && p.games >= minGames && input.heroWinRates.has(p.otherHeroId))
     .map((p) => {
       const expected = expectedPairWinRate(heroWr, input.heroWinRates.get(p.otherHeroId)!, relation);
-      return { heroId: p.otherHeroId, games: p.games, winRate: rate(p.wins, p.games), expected, score: shrink(p.wins, p.games, expected, PAIR_PRIOR_GAMES) - expected };
+      return { heroId: p.otherHeroId, games: p.games, winRate: rate(p.wins, p.games), expected, score: pairAdvantage(p.wins, p.games, expected) };
     });
   return {
     best: scored.filter((p) => p.score > 0).toSorted((a, b) => b.score - a.score).slice(0, TOP_N),

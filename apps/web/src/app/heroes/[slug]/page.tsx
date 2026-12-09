@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Filters } from '@/components/filters';
 import { AbilityImg, HeroImg, ItemImg } from '@/components/icons';
-import { abilityMap, currentPatch, guidesForHero, heroBySlug, heroMap, heroPatchChanges, itemMap } from '@/lib/data';
+import { TrendCharts } from '@/components/charts/trend-charts';
+import { abilityMap, currentPatch, guidesForHero, heroBySlug, heroMap, heroPatchChanges, heroTrend, itemMap, recentPatchMarks } from '@/lib/data';
 import { groupLabel, mmss, parseGroup, parsePosition, pct, positionLabel, signedPct, wrClass } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,10 @@ export default async function HeroPage({ params, searchParams }: Props) {
     ...(g.skills.top?.build ?? []), ...g.skills.alternatives.flatMap((b) => b.build),
     ...g.skills.maxOrder.map((m) => m.abilityId), ...g.skills.talents.flatMap((t) => t.options.map((o) => o.abilityId)),
   ] : [];
-  const changes = await heroPatchChanges(hero.id, patch);
+  const [changes, trend, patchMarks] = await Promise.all([
+    heroPatchChanges(hero.id, patch), heroTrend(hero.id, grp, requestedPos), recentPatchMarks(),
+  ]);
+  const hasTrend = trend.some((d) => d.games > 0);
   const changedAbilityIds = changes.filter((c) => c.entityType === 'ability' && c.entityId != null).map((c) => c.entityId!);
   const [heroes, itemsById, abilities] = await Promise.all([heroMap(), itemMap(), abilityMap([...new Set([...abilityIds, ...changedAbilityIds])])]);
   const changeLabel = (c: (typeof changes)[number]) =>
@@ -79,6 +83,12 @@ export default async function HeroPage({ params, searchParams }: Props) {
           <PairsSection g={g} heroes={heroes} />
           {g.lane && <LaneSection lane={g.lane} heroes={heroes} />}
         </>
+      )}
+
+      {hasTrend && (
+        <Section title="Trend" note={`Last 60 days · ${groupLabel(grp)} · ${positionLabel(requestedPos)} · lines mark patch releases`}>
+          <TrendCharts days={trend} patches={patchMarks} pickLabel={requestedPos === 0 ? 'Pick rate' : `Picked as ${positionLabel(requestedPos).toLowerCase()}`} />
+        </Section>
       )}
 
       {changes.length > 0 && (

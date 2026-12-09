@@ -5,9 +5,10 @@
 A private website for EU high-rank Dota 2 meta: hero guides (items in 4 time slots, skill builds,
 facets, best/worst teammates and opponents), laning data and official patch tracking.
 
-**Status:** Phases 1–4 done: database, game-data sync, patch monitor, website shell, the
-match-collection pipeline, hourly aggregation + guide generation, and the hero table and hero
-guide pages. Charts (Phase 5) come next.
+**Status:** Phases 1–5 done: database, game-data sync, patch monitor, website shell, the
+match-collection pipeline, hourly aggregation + guide generation, the hero table and hero
+guide pages, and charts (tier-list scatter, matchup heatmap, per-hero win/pick-rate trends with
+patch markers). Next: production hardening (backups, raw-data retention) and LLM-written summaries.
 
 ## How match data flows
 
@@ -39,6 +40,18 @@ and both rank groups, then writes one guide per hero × position × rank group t
 
 Positions get their own guide when ≥10% of the hero's games are played there. Guides below 200
 games (50 in Top 1000) are flagged as small samples. The written summary is a placeholder for now.
+
+## Charts
+
+- **Tier list** (`/tier-list`): win rate × pick rate, one dot per hero; hollow dots are small samples.
+- **Matchups** (`/matchups`): hero × hero heatmap of counters or synergy. Each cell is the row
+  hero's win rate with/against the column hero minus what both heroes' overall win rates predict,
+  shrunk toward zero for small samples (blue = better, red = worse, gray = no clear effect).
+- **Trends** (hero pages): win rate and pick rate per day (3-day rolling) for the last 60 days, with
+  patch releases marked. Built from `agg_hero_daily` / `agg_group_daily`.
+
+Charts are hand-written SVG/canvas React components (`apps/web/src/components/charts`) using a
+colour-blind-checked palette.
 
 ## Layout
 

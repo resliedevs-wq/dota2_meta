@@ -1,7 +1,7 @@
 import 'server-only';
-import { abilities, aggGroupTotals, aggHero, guides, heroes, items, patchChanges, patches } from '@dm/db';
-import type { GuideData, RankGroup } from '@dm/shared';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { abilities, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroPair, guides, heroes, items, patchChanges, patches } from '@dm/db';
+import { shrink, type GuideData, type RankGroup } from '@dm/shared';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { cache } from 'react';
 import { db } from './db';
 
@@ -74,4 +74,61 @@ export async function heroPatchChanges(heroId: number, majorVersion: string) {
     .from(patchChanges).innerJoin(patches, eq(patches.id, patchChanges.patchId))
     .where(and(eq(patchChanges.heroId, heroId), eq(patches.majorVersion, majorVersion)))
     .orderBy(desc(patches.releasedAt), patchChanges.sort);
+}
+
+/** Daily games / wins for one hero plus the group's daily match count (pick-rate denominator), last `days` days. */
+export async function heroTrend(heroId: number, grp: RankGroup, position: number, days = 60) {
+  const rows = await db.execute<{ day: string; games: number; wins: number; matches: number }>(sql`
+    with g as (
+      select day, sum(matches)::int as matches from ${aggGroupDaily}
+      where grp = ${grp} and day >= current_date - ${days}::int group by day
+    ), h as (
+      select day, sum(games)::int as games, sum(wins)::int as wins from ${aggHeroDaily}
+      where grp = ${grp} and hero_id = ${heroId} and position = ${position} and day >= current_date - ${days}::int group by day
+    )
+    select to_char(g.day, 'YYYY-MM-DD') as day, coalesce(h.games, 0) as games, coalesce(h.wins, 0) as wins, g.matches
+    from g left join h on h.day = g.day order by g.day`);
+  return [...rows];
+}
+
+/** Patch releases (including letter patches) in the last `days` days, for chart markers. */
+export async function recentPatchMarks(days = 60) {
+  const since = new Date(Date.now() - days * 86_400_000);
+  const rows = await db.select({ version: patches.version, releasedAt: patches.releasedAt }).from(patches)
+    .where(gte(patches.releasedAt, since)).orderBy(patches.releasedAt);
+  return rows.map((r) => ({ version: r.version, day: r.releasedAt.toISOString().slice(0, 10) }));
+}
+
+/** Prior games pulling a hero's overall win rate toward 50% for the matchup baseline. */
+const HERO_PRIOR_GAMES = 50;
+
+/**
+ * Hero × hero matrix for one relation, as flat row-major arrays (compact to ship to the browser).
+ * Hero win rates are shrunk toward 50% so the "expected" baseline is sane for rarely played heroes.
+ */
+export async function matchupMatrix(patch: string, grp: RankGroup, relation: 'ally' | 'enemy', sort: 'name' | 'winRate') {
+  const [heroRows, pairRows, names] = await Promise.all([
+    db.select({ heroId: aggHero.heroId, games: aggHero.games, wins: aggHero.wins }).from(aggHero)
+      .where(and(eq(aggHero.patch, patch), eq(aggHero.grp, grp), eq(aggHero.position, 0), sql`${aggHero.games} > 0`)),
+    db.select({ a: aggHeroPair.heroId, b: aggHeroPair.otherHeroId, games: aggHeroPair.games, wins: aggHeroPair.wins }).from(aggHeroPair)
+      .where(and(eq(aggHeroPair.patch, patch), eq(aggHeroPair.grp, grp), eq(aggHeroPair.relation, relation))),
+    heroMap(),
+  ]);
+  const list = heroRows.map((r) => {
+    const h = names.get(r.heroId);
+    return { id: r.heroId, name: h?.localizedName ?? `Hero ${r.heroId}`, slug: h?.slug ?? String(r.heroId), img: h?.img ?? null,
+      games: r.games, winRate: shrink(r.wins, r.games, 0.5, HERO_PRIOR_GAMES) };
+  }).sort(sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.winRate - a.winRate);
+  const idx = new Map(list.map((h, i) => [h.id, i]));
+  const n = list.length;
+  const games = new Array<number>(n * n).fill(0);
+  const wins = new Array<number>(n * n).fill(0);
+  for (const p of pairRows) {
+    const r = idx.get(p.a);
+    const c = idx.get(p.b);
+    if (r == null || c == null) continue;
+    games[r * n + c] = p.games;
+    wins[r * n + c] = p.wins;
+  }
+  return { heroes: list, games, wins };
 }

@@ -11,6 +11,8 @@ export const metadata: Metadata = {
 const nav = [
   { href: '/', label: 'Meta' },
   { href: '/heroes', label: 'Heroes' },
+  { href: '/tier-list', label: 'Tiers' },
+  { href: '/matchups', label: 'Matchups' },
   { href: '/patches', label: 'Patches' },
   { href: '/status', label: 'Status' },
 ];
@@ -25,7 +27,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <span className="grid size-7 place-items-center rounded-md bg-accent text-xs font-bold text-white">DM</span>
               <span className="hidden sm:inline">Dota 2 EU Meta</span>
             </Link>
-            <nav className="flex gap-4 text-sm text-muted">
+            <nav className="-mx-1 flex gap-4 overflow-x-auto whitespace-nowrap px-1 text-sm text-muted">
               {nav.map((n) => (
                 <Link key={n.href} href={n.href} className="hover:text-text">{n.label}</Link>
               ))}

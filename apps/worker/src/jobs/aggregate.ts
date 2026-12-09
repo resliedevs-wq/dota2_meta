@@ -1,5 +1,5 @@
 import {
-  abilities, aggGroupTotals, aggHero, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
+  abilities, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
   aggHeroStartSet, aggHeroTalent, aggLaneMatchup, items, patches, type Db,
 } from '@dm/db';
 import { isCoreItem } from '@dm/shared';
@@ -34,7 +34,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
 
       await run(sql`
         create temp table _p on commit drop as
-        select g.grp, m.id as match_id, m.duration_s, m.is_parsed,
+        select g.grp, m.id as match_id, m.duration_s, m.is_parsed, (m.start_time at time zone 'UTC')::date as day,
           mp.slot, mp.hero_id, mp.position, mp.is_radiant, mp.win, mp.lane_outcome,
           mp.purchase_item_ids, mp.purchase_times, mp.skill_ability_ids,
           case mp.lane
@@ -50,7 +50,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
       await run(sql`create index on _p (match_id)`);
       await run(sql`analyze _p`);
 
-      for (const t of [aggGroupTotals, aggHero, aggHeroDuration, aggHeroItem, aggHeroStartSet, aggHeroSkillBuild, aggHeroAbilityPoints, aggHeroTalent, aggHeroPair, aggLaneMatchup]) {
+      for (const t of [aggGroupTotals, aggGroupDaily, aggHero, aggHeroDaily, aggHeroDuration, aggHeroItem, aggHeroStartSet, aggHeroSkillBuild, aggHeroAbilityPoints, aggHeroTalent, aggHeroPair, aggLaneMatchup]) {
         await tx.delete(t).where(eq(t.patch, patch));
       }
 
@@ -74,6 +74,15 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         from match_picks_bans pb join (select distinct grp, match_id from _p) mm on mm.match_id = pb.match_id
         where not pb.is_pick group by mm.grp, pb.hero_id
         on conflict (patch, grp, hero_id, position) do update set bans = excluded.bans`);
+
+      await run(sql`
+        insert into agg_group_daily (patch, grp, day, matches)
+        select ${patch}, grp, day, count(distinct match_id) from _p group by grp, day`);
+
+      await run(sql`
+        insert into agg_hero_daily (patch, grp, hero_id, position, day, games, wins)
+        select ${patch}, grp, hero_id, pos, day, count(*), count(*) filter (where win)
+        from _p p ${POS} group by 1, 2, 3, 4, 5`);
 
       await run(sql`
         insert into agg_hero_duration (patch, grp, hero_id, position, bucket, games, wins)

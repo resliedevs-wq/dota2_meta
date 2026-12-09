@@ -3,7 +3,7 @@ import { RANK_GROUPS, type RankGroup } from '@dm/shared';
 import { POSITIONS } from '@/lib/labels';
 
 /** Segmented link controls that keep the other query parameters. */
-function Segmented({ options, active, href }: { options: { key: string; label: string }[]; active: string; href: (key: string) => string }) {
+export function Segmented({ options, active, href }: { options: { key: string; label: string }[]; active: string; href: (key: string) => string }) {
   return (
     <div className="inline-flex overflow-hidden rounded-md border border-line text-sm">
       {options.map((o) => (
