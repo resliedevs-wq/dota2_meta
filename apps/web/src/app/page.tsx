@@ -31,7 +31,7 @@ export default async function Home() {
 
       <section className="grid gap-4 sm:grid-cols-3">
         <Stat label="Heroes tracked" value={heroCount} />
-        <Stat label="EU matches stored" value={matchCount} hint="Match collection starts in Phase 2" />
+        <Stat label="Divine+ EU matches stored" value={matchCount} />
         <Stat label="Rank groups" value={RANK_GROUPS.map((g) => g.label).join(' · ')} />
       </section>
 

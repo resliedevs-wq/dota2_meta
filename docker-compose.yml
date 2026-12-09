@@ -24,6 +24,8 @@ services:
       STEAM_API_KEY_FILE: /run/secrets/steam_api_key
       STRATZ_TOKEN_FILE: /run/secrets/stratz_token
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      OPENDOTA_DAILY_BUDGET: ${OPENDOTA_DAILY_BUDGET:-2500}
+      STEAM_START_SEQ: ${STEAM_START_SEQ:-}
     volumes: ["./secrets:/run/secrets:ro"]
 
   web:

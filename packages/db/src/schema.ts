@@ -117,8 +117,10 @@ export const players = pgTable('players', {
   leaderboardRank: smallint(),
   leaderboardRankSource: text(), // opendota | valve_name_match
   rankCheckedAt: ts(),
+  /** Last time this account appeared in an Immortal match; drives leaderboard-rank refreshes. */
+  lastSeenAt: ts(),
   updatedAt: updatedAt(),
-}, (t) => [index().on(t.leaderboardRank)]);
+}, (t) => [index().on(t.leaderboardRank), index().on(t.lastSeenAt)]);
 
 /* ───────────────────────────── Matches (raw, filled in Phase 2) ───────────────────────────── */
 
@@ -141,13 +143,16 @@ export const matches = pgTable('matches', {
   hasLeaver: boolean().notNull().default(false),
   /** STRATZ has parsed the replay (positions, purchase timings, laning). */
   isParsed: boolean().notNull().default(false),
+  /** STRATZ details: done when detailsFetchedAt is set; retried at nextDetailsAt until then. */
   detailsFetchedAt: ts(),
+  detailsAttempts: smallint().notNull().default(0),
+  nextDetailsAt: ts(),
   ingestedAt: ts().notNull().defaultNow(),
 }, (t) => [
   index().on(t.startTime),
   index().on(t.patchId, t.divinePlus),
   index().on(t.patchId, t.top1000),
-  index('matches_needs_details_idx').on(t.startTime).where(sql`details_fetched_at is null`),
+  index('matches_needs_details_idx').on(t.nextDetailsAt).where(sql`details_fetched_at is null`),
 ]);
 
 export const matchPlayers = pgTable('match_players', {
@@ -174,28 +179,46 @@ export const matchPlayers = pgTable('match_players', {
   /** 1–5, from STRATZ when parsed. */
   position: smallint(),
   lane: text(), // SAFE_LANE | MID_LANE | OFF_LANE | JUNGLE | ROAMING
-  laneOutcome: text(), // win | draw | loss for this player's lane
+  laneOutcome: text(), // stomp_win | win | draw | loss | stomp_loss (STRATZ lane result)
+  /** Item purchases in order (parsed matches only); purchaseTimes[i] is seconds from the horn. */
+  purchaseItemIds: integer().array(),
+  purchaseTimes: integer().array(),
+  /** Ability (or talent) chosen at hero level i+1, with the game time it was learned. */
+  skillAbilityIds: integer().array(),
+  skillTimes: integer().array(),
 }, (t) => [
   primaryKey({ columns: [t.matchId, t.slot] }),
   index().on(t.heroId),
   index().on(t.accountId),
 ]);
 
-export const playerItemPurchases = pgTable('player_item_purchases', {
-  matchId: bigint({ mode: 'number' }).notNull(),
-  slot: smallint().notNull(),
-  seq: smallint().notNull(),
-  itemId: integer().notNull(),
-  timeS: integer().notNull(),
-}, (t) => [primaryKey({ columns: [t.matchId, t.slot, t.seq] }), index().on(t.itemId)]);
+export const matchPicksBans = pgTable('match_picks_bans', {
+  matchId: bigint({ mode: 'number' }).notNull().references(() => matches.id, { onDelete: 'cascade' }),
+  order: smallint().notNull(),
+  heroId: smallint().notNull(),
+  isPick: boolean().notNull(),
+  isRadiant: boolean().notNull(),
+}, (t) => [primaryKey({ columns: [t.matchId, t.order] }), index().on(t.heroId)]);
 
-export const playerAbilityUpgrades = pgTable('player_ability_upgrades', {
-  matchId: bigint({ mode: 'number' }).notNull(),
-  slot: smallint().notNull(),
-  level: smallint().notNull(), // hero level when the point was spent
-  abilityId: integer().notNull(),
-  timeS: integer(),
-}, (t) => [primaryKey({ columns: [t.matchId, t.slot, t.level] })]);
+/**
+ * EU ranked matches waiting for their rank from STRATZ. Only Divine+ matches are promoted to
+ * `matches`; the rest are counted in `daily_ingest_stats` and dropped.
+ */
+export const pendingMatches = pgTable('pending_matches', {
+  id: bigint({ mode: 'number' }).primaryKey(),
+  endTime: ts().notNull(),
+  /** Raw Steam match object. */
+  payload: jsonb().notNull(),
+  screenAttempts: smallint().notNull().default(0),
+  nextScreenAt: ts().notNull(),
+}, (t) => [index().on(t.nextScreenAt)]);
+
+/** Per-day counts of EU ranked matches by rank bucket (sample sizes and the Divine+ share). */
+export const dailyIngestStats = pgTable('daily_ingest_stats', {
+  day: text().notNull(), // YYYY-MM-DD (UTC)
+  bucket: text().notNull(), // e.g. "rank_7x", "rank_80", "no_rank", "stratz_missing"
+  n: integer().notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.day, t.bucket] })]);
 
 /* ───────────────────────────── Housekeeping ───────────────────────────── */
 

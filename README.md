@@ -5,8 +5,23 @@
 A private website for EU high-rank Dota 2 meta: hero guides (items in 4 time slots, skill builds,
 facets, best/worst teammates and opponents), laning data and official patch tracking.
 
-**Status:** Phase 1 (foundation) is done: database, game-data sync, patch monitor and the website shell.
-Match collection (Phase 2), aggregation and guides (Phase 3) come next.
+**Status:** Phases 1–2 done: database, game-data sync, patch monitor, website shell and the
+match-collection pipeline. Aggregation and guides (Phase 3) come next.
+
+## How match data flows
+
+```
+Steam match feed (every public match, in order)
+  └─ keep EU ranked All Pick ──► pending_matches
+        └─ STRATZ rank (20 matches per call) ── below Divine → counted in daily_ingest_stats, dropped
+              └─ Divine+ ──► matches + match_players (items, skill build, bans from Steam)
+                    └─ ~45 min later: STRATZ details (positions, lanes, lane results, timed purchases,
+                       account ids); retried while the replay isn't parsed yet
+                          └─ Immortal matches: players ──► OpenDota leaderboard rank (every 30 min)
+                                └─ Top 1000 flag = ≥5 of 10 players in the EU top 1000
+```
+
+The `/status` page shows how far behind each step is.
 
 ## Layout
 
@@ -43,7 +58,8 @@ pnpm db:migrate
 pnpm job sync-constants                 # heroes, items, abilities, facets, clusters
 pnpm job patch-watch                    # imports all official patch notes (~2 min the first time)
 pnpm dev:web                            # http://localhost:3000
-pnpm worker                             # optional: run the scheduler (every 15 min / 6 h)
+pnpm worker                             # scheduler + ingestion loops (needs the API keys)
+pnpm job loop:steam-ingest 3            # or run a few iterations of one loop by hand
 ```
 
 API keys live in files under `./secrets/` (git-ignored), referenced by `STEAM_API_KEY_FILE` and

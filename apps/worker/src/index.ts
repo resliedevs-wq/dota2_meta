@@ -1,10 +1,14 @@
-// Long-running worker: schedules and runs jobs through pg-boss (job queue stored in Postgres).
+// Long-running worker: scheduled jobs through pg-boss (queue stored in Postgres) plus the
+// continuous ingestion loops (Steam → STRATZ rank screen → STRATZ details).
 import { createDb } from '@dm/db';
 import { PgBoss } from 'pg-boss';
 import { config } from './config.ts';
 import { jobs } from './jobs/index.ts';
+import { runLoop } from './loops/runner.ts';
+import { createLoops, createServices } from './services.ts';
 
 const db = createDb(config.databaseUrl);
+const services = createServices();
 const boss = new PgBoss(config.databaseUrl);
 boss.on('error', (err) => console.error('[pg-boss]', err));
 await boss.start();
@@ -17,7 +21,7 @@ for (const job of jobs) {
   await boss.work(job.name, async () => {
     const started = Date.now();
     try {
-      await job.run(db, { trigger });
+      await job.run(db, { trigger, services });
       console.log(`[worker] ${job.name} ok in ${Math.round((Date.now() - started) / 1000)}s`);
     } catch (err) {
       console.error(`[worker] ${job.name} failed:`, err);
@@ -26,11 +30,19 @@ for (const job of jobs) {
   });
 }
 
-// Run everything once at startup so a fresh install has data immediately.
+// Run the scheduled jobs once at startup so a fresh install has data immediately.
 for (const job of jobs) await trigger(job.name);
-console.log(`[worker] running: ${jobs.map((j) => `${j.name}${j.cron ? ` (${j.cron})` : ''}`).join(', ')}`);
+
+let stopping = false;
+const loops = createLoops(db, services);
+const running = Object.entries(loops).map(([name, iterate]) => runLoop(db, name, iterate, () => stopping));
+console.log(`[worker] jobs: ${jobs.map((j) => `${j.name}${j.cron ? ` (${j.cron})` : ''}`).join(', ')}; loops: ${Object.keys(loops).join(', ') || 'none'}`);
 
 const shutdown = async () => {
+  if (stopping) return;
+  stopping = true;
+  console.log('[worker] shutting down…');
+  await Promise.all(running);
   await boss.stop({ graceful: true });
   await db.$close();
   process.exit(0);
