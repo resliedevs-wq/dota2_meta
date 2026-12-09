@@ -53,7 +53,9 @@ export function createOdPurchases(db: Db, od: OpenDotaClient) {
       try {
         m = await od.get<OdMatch>(`/matches/${matchId}`);
       } catch (e) {
-        if (!(e instanceof HttpError && e.status === 404)) throw e;
+        // 404: unknown match. 5xx after the client's retries: give up on this match, so it isn't picked
+        // (and paid for) again. Anything else (429, network) stops the batch and leaves it for later.
+        if (!(e instanceof HttpError && (e.status === 404 || e.status >= 500))) { await setState(db, OD_PURCHASES_KEY, st); throw e; }
       }
       checked++;
       st.calls++;
@@ -72,9 +74,9 @@ export function createOdPurchases(db: Db, od: OpenDotaClient) {
       if (ok) { parsed++; st.parsed++; st.totalParsed++; }
       st.totalChecked++;
       await db.update(matches).set({ odCheckedAt: new Date(), odParsed: ok }).where(eq(matches.id, matchId));
+      await setState(db, OD_PURCHASES_KEY, st);
       if (st.calls >= DAILY) break;
     }
-    await setState(db, OD_PURCHASES_KEY, st);
     // Spread the day's calls evenly.
     const pace = (checked * 86_400_000) / DAILY;
     return { sleepMs: Math.max(0, pace - (Date.now() - started)), counts: { checked, parsed, unknownKeys } };
