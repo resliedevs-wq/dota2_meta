@@ -7,7 +7,7 @@ import { ItemCompare } from '@/components/charts/item-compare';
 import { cdn } from '@/lib/format';
 import { TrendCharts } from '@/components/charts/trend-charts';
 import { bigNameComparison, MIN_BIG_GAMES, MIN_BIG_PLAYERS } from '@/lib/bigNames';
-import { abilityMap, currentPatch, guidesForHero, guideWriteup, heroAbilityList, heroBySlug, heroMap, heroPatchChanges, heroTrend, itemMap, recentPatchMarks } from '@/lib/data';
+import { abilityMap, currentPatch, guidesForHero, guideWriteup, heroAbilityList, heroBySlug, heroMap, heroPatchChanges, heroTrend, itemMap, pickRoleGuide, recentPatchMarks } from '@/lib/data';
 import { Writeup } from '@/components/writeup';
 import { groupLabel, mmss, parseGroup, parsePosition, pct, positionLabel, signedPct, wrClass } from '@/lib/labels';
 
@@ -30,8 +30,7 @@ export default async function HeroPage({ params, searchParams }: Props) {
   if (!patch) return <p className="text-muted">No data yet.</p>;
 
   const all = await guidesForHero(patch, grp, hero.id);
-  const guide = all.find((g) => g.position === requestedPos) ?? null;
-  const positions = [0, ...all.map((g) => g.position).filter((p) => p > 0)];
+  const { pos, guide, positions } = pickRoleGuide(all, requestedPos);
   const g = guide?.data;
 
   const abilityIds = g ? [
@@ -39,8 +38,8 @@ export default async function HeroPage({ params, searchParams }: Props) {
     ...g.skills.maxOrder.map((m) => m.abilityId), ...g.skills.talents.flatMap((t) => t.options.map((o) => o.abilityId)),
   ] : [];
   const [changes, trend, patchMarks, comparison, written, ownAbilities] = await Promise.all([
-    heroPatchChanges(hero.id, patch), heroTrend(hero.id, grp, requestedPos), recentPatchMarks(), bigNameComparison(patch, requestedPos),
-    guide ? guideWriteup(patch, grp, hero.id, requestedPos) : null, heroAbilityList(hero.id),
+    heroPatchChanges(hero.id, patch), heroTrend(hero.id, grp, pos), recentPatchMarks(), bigNameComparison(patch, pos),
+    guide ? guideWriteup(patch, grp, hero.id, pos) : null, heroAbilityList(hero.id),
   ]);
   const big = comparison.find((c) => c.heroId === hero.id);
   const bigEnough = !!big && big.big.games >= MIN_BIG_GAMES && big.big.players >= MIN_BIG_PLAYERS;
@@ -60,12 +59,12 @@ export default async function HeroPage({ params, searchParams }: Props) {
           <h1 className="text-3xl font-bold">{hero.localizedName}</h1>
           <p className="text-sm text-muted">{hero.roles.join(' · ')} · Patch {patch} · {groupLabel(grp)}</p>
         </div>
-        <Filters base={`/heroes/${slug}`} grp={grp} position={requestedPos} positions={positions} />
+        <Filters base={`/heroes/${slug}`} grp={grp} position={pos} positions={positions} />
       </header>
 
       {!g ? (
         <div className="rounded-lg border border-line bg-panel p-6 text-muted">
-          Not enough {groupLabel(grp)} games for a {positionLabel(requestedPos).toLowerCase()} guide yet
+          Not enough {groupLabel(grp)} games for a {positionLabel(pos).toLowerCase()} guide yet
           (needs {GUIDE_THRESHOLDS[grp].minGames}). Data collection runs continuously; check back later.
         </div>
       ) : (
@@ -79,7 +78,7 @@ export default async function HeroPage({ params, searchParams }: Props) {
           </section>
 
           {written ? (
-            <Writeup w={written.writeup}
+            <Writeup w={written.writeup} infographic={`/heroes/${slug}/infographic?grp=${grp}&pos=${pos}`}
               items={byName([...itemsById.values()].filter((i) => !i.name.startsWith('recipe_')))} abilities={byName(ownAbilities)} own={ownAbilities} />
           ) : (
             <section className="rounded-lg border border-dashed border-line bg-panel p-4">
@@ -114,8 +113,8 @@ export default async function HeroPage({ params, searchParams }: Props) {
       )}
 
       {hasTrend && (
-        <Section title="Trend" note={`Last 60 days · ${groupLabel(grp)} · ${positionLabel(requestedPos)} · lines mark patch releases`}>
-          <TrendCharts days={trend} patches={patchMarks} pickLabel={requestedPos === 0 ? 'Pick rate' : `Picked as ${positionLabel(requestedPos).toLowerCase()}`} />
+        <Section title="Trend" note={`Last 60 days · ${groupLabel(grp)} · ${positionLabel(pos)} · lines mark patch releases`}>
+          <TrendCharts days={trend} patches={patchMarks} pickLabel={pos === 0 ? 'Pick rate' : `Picked as ${positionLabel(pos).toLowerCase()}`} />
         </Section>
       )}
 

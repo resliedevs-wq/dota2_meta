@@ -1,0 +1,1 @@
+ALTER TABLE "heroes" ADD COLUMN "upgrades" jsonb;

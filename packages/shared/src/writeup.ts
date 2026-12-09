@@ -1,3 +1,7 @@
+/** One Aghanim's upgrade of a hero (heroes.upgrades). */
+export interface HeroUpgrade { ability: string; newAbility: boolean; desc: string }
+export interface HeroUpgrades { scepter: HeroUpgrade | null; shard: HeroUpgrade | null }
+
 /** Shape of an LLM-written guide (`guide_writeups.writeup`), produced by the worker's writer. */
 
 export interface WriteupItem { item: string; why: string }

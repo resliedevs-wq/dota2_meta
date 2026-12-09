@@ -7,6 +7,8 @@ const config: NextConfig = {
   // Monorepo: trace files from the repo root so workspace packages end up in the standalone build.
   outputFileTracingRoot: path.join(import.meta.dirname, '../..'),
   images: { unoptimized: true },
+  // Fonts the infographic route reads at runtime.
+  outputFileTracingIncludes: { '/heroes/[slug]/infographic': ['./src/assets/fonts/*'] },
   async redirects() {
     return [{ source: '/big-names', destination: '/pros', permanent: true }];
   },

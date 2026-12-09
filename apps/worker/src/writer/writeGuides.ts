@@ -1,5 +1,5 @@
 import { abilities, guides, guideWriteups, heroAbilities, heroes, items, patchChanges, patches, type Db } from '@dm/db';
-import { type GuideData, type GuideWriteup, RANK_GROUPS, WRITEUP_JSON_SCHEMA } from '@dm/shared';
+import { type GuideData, type GuideWriteup, type HeroUpgrade, type HeroUpgrades, RANK_GROUPS, WRITEUP_JSON_SCHEMA } from '@dm/shared';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { LlmClient } from '../clients/llm.ts';
 import { getState, setState } from '../lib/state.ts';
@@ -39,7 +39,10 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
   const only = process.env.WRITEUP_ONLY?.split(',').map((s) => s.split(':').map(Number));
   const have = new Map(existing.map((w) => [`${w.grp}|${w.heroId}|${w.position}`, w]));
   const now = Date.now();
+  // Hero pages show role guides only; the all-roles guide is a fallback for heroes without any.
+  const hasRoles = new Set(guideRows.filter((g) => g.position > 0).map((g) => `${g.grp}|${g.heroId}`));
   const todo = guideRows
+    .filter((g) => g.position > 0 || !hasRoles.has(`${g.grp}|${g.heroId}`))
     .filter((g) => !only || only.some(([h, p]) => h === g.heroId && (p === undefined || p === g.position)))
     .map((g) => ({ g, hash: writeupInputHash(g.data as GuideData, g.lowSample), prev: have.get(`${g.grp}|${g.heroId}|${g.position}`) }))
     // WRITEUP_FORCE=1 (with WRITEUP_ONLY) rewrites unconditionally, e.g. to pilot a prompt change.
@@ -91,7 +94,6 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
       .where(and(eq(patches.majorVersion, patch), inArray(patchChanges.heroId, heroIds)))
       .orderBy(patches.releasedAt, patchChanges.sort),
   ]);
-  const upgrades = await fetchUpgrades();
   const heroById = new Map(heroRows.map((h) => [h.id, h]));
   const abilityName = new Map(abilRows.map((a) => [a.id, a.dname ?? a.name]));
   const itemById = new Map(itemRows.map((i) => [i.id, { name: i.dname ?? i.name, cost: i.cost, info: i.info as ItemInfo | null }]));
@@ -120,7 +122,7 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
         groupLabel: RANK_GROUPS.find((r) => r.id === g.grp)?.label ?? g.grp,
         patchChanges: changes,
         lowSample,
-        upgrades: upgrades.get(g.heroId) ?? [],
+        upgrades: upgradeLines(h.upgrades as HeroUpgrades | null),
         positionMix: g.position !== 0 ? [] : allGuides
           .filter((o) => o.grp === g.grp && o.heroId === g.heroId && o.position > 0)
           .map((o) => o.data as GuideData).toSorted((a, b) => b.pickRate - a.pickRate)
@@ -137,22 +139,9 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
   };
 }
 
-interface AghsDesc { hero_id: number; has_scepter: boolean; scepter_desc: string; scepter_skill_name: string; scepter_new_skill: boolean; has_shard: boolean; shard_desc: string; shard_skill_name: string; shard_new_skill: boolean }
-
-/** Aghanim's Scepter / Shard effects per hero from dotaconstants (empty on failure — the text just omits them). */
-async function fetchUpgrades() {
-  const out = new Map<number, string[]>();
-  try {
-    const res = await fetch('https://raw.githubusercontent.com/odota/dotaconstants/master/build/aghs_desc.json', { signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    for (const a of (await res.json()) as AghsDesc[]) {
-      const lines: string[] = [];
-      if (a.has_scepter) lines.push(`Aghanim's Scepter${a.scepter_new_skill ? ' (new ability' : ' (upgrades'} ${a.scepter_skill_name}): ${a.scepter_desc}`);
-      if (a.has_shard) lines.push(`Aghanim's Shard${a.shard_new_skill ? ' (new ability' : ' (upgrades'} ${a.shard_skill_name}): ${a.shard_desc}`);
-      out.set(a.hero_id, lines);
-    }
-  } catch (e) {
-    console.warn(`[write-guides] aghs_desc: ${(e as Error).message}`);
-  }
-  return out;
+/** Aghanim's Scepter / Shard effects as prompt lines (from heroes.upgrades, synced from dotaconstants). */
+function upgradeLines(u: HeroUpgrades | null) {
+  const line = (label: string, x: HeroUpgrade | null) =>
+    x ? [`${label} (${x.newAbility ? 'new ability' : 'upgrades'} ${x.ability}): ${x.desc}`] : [];
+  return u ? [...line("Aghanim's Scepter", u.scepter), ...line("Aghanim's Shard", u.shard)] : [];
 }

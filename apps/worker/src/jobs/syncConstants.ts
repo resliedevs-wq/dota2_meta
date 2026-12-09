@@ -1,3 +1,4 @@
+import type { HeroUpgrades } from '@dm/shared';
 import { abilities, clusters, heroAbilities, heroes, heroFacets, items, syncState, type Db } from '@dm/db';
 import { isEuRegion } from '@dm/shared';
 import { sql } from 'drizzle-orm';
@@ -19,6 +20,20 @@ interface DcItem {
 const joinVals = (v: string | string[] | undefined) => (Array.isArray(v) ? v.join('/') : v) || null;
 
 /** The parts of an ability the guide writer needs: what it does and its main numbers. */
+interface DcAghs {
+  hero_id: number; has_scepter: boolean; scepter_desc: string; scepter_skill_name: string; scepter_new_skill: boolean;
+  has_shard: boolean; shard_desc: string; shard_skill_name: string; shard_new_skill: boolean;
+}
+
+function upgradesOf(a: DcAghs | undefined): HeroUpgrades | null {
+  if (!a) return null;
+  const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
+  return {
+    scepter: a.has_scepter ? { ability: a.scepter_skill_name, newAbility: a.scepter_new_skill, desc: clean(a.scepter_desc) } : null,
+    shard: a.has_shard ? { ability: a.shard_skill_name, newAbility: a.shard_new_skill, desc: clean(a.shard_desc) } : null,
+  };
+}
+
 function abilityInfo(a: DcAbility | undefined) {
   if (!a?.desc) return null;
   return {
@@ -46,7 +61,7 @@ async function chunked<T>(rows: T[], size: number, fn: (chunk: T[]) => Promise<u
 }
 
 export async function syncConstants(db: Db) {
-  const [heroJson, heroAbilJson, abilityIds, abilityJson, itemJson, clusterJson, regionJson] = await Promise.all([
+  const [heroJson, heroAbilJson, abilityIds, abilityJson, itemJson, clusterJson, regionJson, aghsJson] = await Promise.all([
     fetchJson<Record<string, DcHero>>(`${BASE}/heroes.json`),
     fetchJson<Record<string, DcHeroAbilities>>(`${BASE}/hero_abilities.json`),
     fetchJson<Record<string, string>>(`${BASE}/ability_ids.json`),
@@ -54,7 +69,9 @@ export async function syncConstants(db: Db) {
     fetchJson<Record<string, DcItem>>(`${BASE}/items.json`),
     fetchJson<Record<string, number>>(`${BASE}/cluster.json`),
     fetchJson<Record<string, string>>(`${BASE}/region.json`),
+    fetchJson<DcAghs[]>(`${BASE}/aghs_desc.json`),
   ]);
+  const aghsByHero = new Map(aghsJson.map((a) => [a.hero_id, a]));
 
   const heroRows = Object.values(heroJson).map((h) => ({
     id: h.id,
@@ -66,6 +83,7 @@ export async function syncConstants(db: Db) {
     roles: h.roles ?? [],
     img: h.img ?? null,
     icon: h.icon ?? null,
+    upgrades: upgradesOf(aghsByHero.get(h.id)),
     updatedAt: new Date(),
   }));
 
@@ -123,7 +141,7 @@ export async function syncConstants(db: Db) {
 
   await db.transaction(async (tx) => {
     await tx.insert(heroes).values(heroRows).onConflictDoUpdate({
-      target: heroes.id, set: excludedSet(['name', 'slug', 'localizedName', 'primaryAttr', 'attackType', 'roles', 'img', 'icon', 'updatedAt']),
+      target: heroes.id, set: excludedSet(['name', 'slug', 'localizedName', 'primaryAttr', 'attackType', 'roles', 'img', 'icon', 'upgrades', 'updatedAt']),
     });
     await chunked(abilityRows, 1000, (c) => tx.insert(abilities).values(c).onConflictDoUpdate({
       target: abilities.id, set: excludedSet(['name', 'dname', 'isTalent', 'img', 'info', 'updatedAt']),

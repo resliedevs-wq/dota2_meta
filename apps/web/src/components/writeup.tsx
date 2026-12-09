@@ -4,6 +4,8 @@ import { AbilityImg, ItemImg, TalentText } from '@/components/icons';
 type Icon = { kind: 'item' | 'ability'; name: string; img: string | null; dname: string | null };
 export interface WriteupProps {
   w: GuideWriteup;
+  /** Link to this guide's infographic (PNG). */
+  infographic?: string;
   /** The hero's abilities (for talent icons). */
   own: { img: string | null; dname: string | null; name: string }[];
   /** Display name → item / ability (the names the writer was given). */
@@ -70,7 +72,15 @@ export function Writeup(p: WriteupProps) {
   const maxIcons = w.skills.maxOrder.map((n) => ({ n, a: p.abilities.get(n) }));
   return (
     <section className="space-y-5 rounded-lg border border-line bg-panel p-4 sm:p-5">
-      <h2 className="text-xl font-semibold">How to play</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold">How to play</h2>
+        {p.infographic && (
+          <a href={p.infographic} target="_blank" rel="noopener"
+            className="rounded-md border border-line bg-panel-2 px-3 py-1.5 text-sm text-muted hover:border-accent hover:text-text">
+            Generate infographics
+          </a>
+        )}
+      </div>
 
       <div className="space-y-3">
         <h3 className="font-semibold">Item roadmap</h3>

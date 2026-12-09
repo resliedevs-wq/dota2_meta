@@ -74,6 +74,15 @@ talents) and the old text is over a day old. Limits: `WRITEUP_PER_RUN` (20), `WR
 (300); usage is in `sync_state` key `writer`. Preview the prompt for one guide with
 `pnpm --filter @dm/worker exec tsx src/writer/preview.ts <heroId> [position]`.
 
+Only role guides get text (the all-roles guide is a fallback for a hero without any), and hero pages
+open on the hero's most-played role. Situational items must be finished (nothing builds from them) and
+cost 1,000+ gold; exceptions: Blink, Scepter, Force Staff, Eul's, Orchid, Atos, Shadow Blade, Mekansm
+and Travel/Arcane/Phase Boots. Gem is always allowed.
+
+"Generate infographics" on a hero page renders `/heroes/<slug>/infographic?grp=&pos=`: a PNG of the
+written guide, the hero's abilities and its Aghanim's Scepter/Shard upgrades (Inter font, OFL, in
+`apps/web/src/assets/fonts`).
+
 The worker container uses host networking because the gateway listens on loopback only; it reads a
 gateway key restricted to the writer model from `secrets/llm_key`
 (`magpie gateway-key add dota2-meta-writer`, then `magpie gateway-key models <id> codex/gpt-6.2-sol`).

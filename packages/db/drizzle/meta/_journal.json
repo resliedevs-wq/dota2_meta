@@ -50,6 +50,13 @@
       "when": 1796812203066,
       "tag": "0006_guide_writeups",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796820094509,
+      "tag": "0007_amazing_miracleman",
+      "breakpoints": true
     }
   ]
 }

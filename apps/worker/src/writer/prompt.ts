@@ -2,7 +2,7 @@ import type { GuideData, GuideItem, GuideWriteup } from '@dm/shared';
 import { createHash } from 'node:crypto';
 
 /** Bump when the prompt changes in a way that should rewrite every guide. */
-export const WRITER_VERSION = 4;
+export const WRITER_VERSION = 5;
 
 /** Situational items must cost at least this much (so early buys like Magic Wand or Bracer aren't "situational"). */
 export const SITUATIONAL_MIN_COST = 1000;
@@ -12,7 +12,9 @@ export const SITUATIONAL_MIN_COST = 1000;
  * have an upgrade but are classic situational buys in their own right.
  */
 export const SITUATIONAL_EXCEPTIONS = new Set([
-  'blink', 'ultimate_scepter', 'force_staff', 'cyclone', 'heavens_halberd', 'orchid', 'rod_of_atos', 'invis_sword', 'mekansm',
+  'blink', 'ultimate_scepter', 'force_staff', 'cyclone', 'orchid', 'rod_of_atos', 'invis_sword', 'mekansm',
+  // Boots: upgradable, but a finished pick in their own right.
+  'travel_boots', 'arcane_boots', 'phase_boots',
 ]);
 
 export interface AbilityInfo { desc: string; behavior: string | null; dmgType: string | null; bkbPierce: string | null; cd: string | null; mana: string | null; values: string[] }

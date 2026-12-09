@@ -52,7 +52,7 @@ describe('popular talents', () => {
 });
 
 describe('isSituationalItem', () => {
-  const ing = new Set(['ogre_axe', 'blink', 'kaya', 'force_staff', 'pavise', 'phase_boots']);
+  const ing = new Set(['ogre_axe', 'blink', 'kaya', 'force_staff', 'pavise', 'phase_boots', 'travel_boots', 'arcane_boots', 'heavens_halberd', 'tranquil_boots']);
   const mk = (name: string, cost = 2000, extra = {}) => ({ name, cost, qual: 'rare', isRecipe: false, isNeutral: false, ...extra });
   it('allows finished items of 1000+ gold, the listed exceptions, and Gem', () => {
     expect(isSituationalItem(mk('black_king_bar', 4050), ing)).toBe(true);
@@ -60,11 +60,15 @@ describe('isSituationalItem', () => {
     expect(isSituationalItem(mk('force_staff', 2200), ing)).toBe(true);
     expect(isSituationalItem(mk('gem', 900), ing)).toBe(true);
   });
+  it('allows upgradable boots (Travel, Arcane, Phase) but not Halberd or sub-1000 Tranquils', () => {
+    for (const [n, c] of [['travel_boots', 2500], ['arcane_boots', 1500], ['phase_boots', 1450]] as const) expect(isSituationalItem(mk(n, c), ing)).toBe(true);
+    expect(isSituationalItem(mk('heavens_halberd', 2400), ing)).toBe(false);
+    expect(isSituationalItem(mk('tranquil_boots', 900), ing)).toBe(false);
+  });
   it('rejects cheap buys, intermediates, Pavise, recipes, consumables and neutrals', () => {
     expect(isSituationalItem(mk('magic_wand', 460), ing)).toBe(false);
     expect(isSituationalItem(mk('kaya'), ing)).toBe(false);
     expect(isSituationalItem(mk('pavise', 1250), ing)).toBe(false);
-    expect(isSituationalItem(mk('phase_boots', 1450), ing)).toBe(false);
     expect(isSituationalItem(mk('recipe_x', 1500, { isRecipe: true }), ing)).toBe(false);
     expect(isSituationalItem(mk('dust', 80, { qual: 'consumable' }), ing)).toBe(false);
     expect(isSituationalItem(mk('trinket', 0, { isNeutral: true }), ing)).toBe(false);

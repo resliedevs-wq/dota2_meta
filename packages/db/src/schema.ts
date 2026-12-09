@@ -17,6 +17,8 @@ export const heroes = pgTable('heroes', {
   primaryAttr: text().notNull(),
   attackType: text().notNull(),
   roles: text().array().notNull().default(sql`'{}'::text[]`),
+  /** Aghanim's Scepter / Shard effects (dotaconstants aghs_desc): HeroUpgrades. */
+  upgrades: jsonb(),
   img: text(),
   icon: text(),
   updatedAt: updatedAt(),

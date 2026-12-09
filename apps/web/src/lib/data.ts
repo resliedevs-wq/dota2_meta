@@ -81,6 +81,26 @@ export async function guidesForHero(patch: string, grp: RankGroup, heroId: numbe
   return rows.map((r) => ({ ...r, data: r.data as GuideData })).sort((a, b) => a.position - b.position);
 }
 
+/**
+ * The guide a hero page shows: the requested role if it has a guide, else the hero's most-played role.
+ * The all-roles guide (position 0) is only a fallback for a hero without any role guide.
+ */
+export function pickRoleGuide<T extends { position: number; sampleSize: number }>(all: T[], requested: number) {
+  const roles = all.filter((g) => g.position > 0);
+  const pos = roles.some((g) => g.position === requested) ? requested
+    : roles.toSorted((a, b) => b.sampleSize - a.sampleSize)[0]?.position ?? 0;
+  return { pos, guide: all.find((g) => g.position === pos) ?? null, positions: roles.length ? roles.map((g) => g.position) : [0] };
+}
+
+/** A hero's own abilities in in-game order, with their description and numbers (for the infographic). */
+export async function heroAbilityDetails(heroId: number) {
+  const rows = await db.select({ name: abilities.name, dname: abilities.dname, img: abilities.img, info: abilities.info, sort: heroAbilities.sort })
+    .from(heroAbilities).innerJoin(abilities, eq(abilities.id, heroAbilities.abilityId))
+    .where(and(eq(heroAbilities.heroId, heroId), eq(heroAbilities.kind, 'ability')))
+    .orderBy(heroAbilities.sort);
+  return rows.filter((a) => a.dname && a.info && !a.name.startsWith('generic_hidden'));
+}
+
 /** This hero's changes in the given gameplay patch and its letter patches. */
 export async function heroPatchChanges(heroId: number, majorVersion: string) {
   return db.select({ version: patches.version, note: patchChanges.note, direction: patchChanges.direction, entityType: patchChanges.entityType, entityId: patchChanges.entityId, section: patchChanges.section })
