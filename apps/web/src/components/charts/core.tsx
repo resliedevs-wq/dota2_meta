@@ -17,6 +17,35 @@ export const C = {
   divPos: '#338ced', // diverging pole: blue
 } as const;
 
+/**
+ * Primary-attribute colours (Dota convention; universal = dark purple), validated on #161b22: all
+ * checks pass, red↔green is 7.2 ΔE for deuteranopes, so every attribute also has its own marker shape.
+ */
+export const ATTRS = [
+  { key: 'str', label: 'Strength', color: '#f0605a', shape: 'square' },
+  { key: 'agi', label: 'Agility', color: '#2d9d4a', shape: 'triangle' },
+  { key: 'int', label: 'Intelligence', color: '#338ced', shape: 'circle' },
+  { key: 'all', label: 'Universal', color: '#7a4bd8', shape: 'diamond' },
+] as const;
+export type AttrKey = (typeof ATTRS)[number]['key'];
+export const attrOf = (key: string) => ATTRS.find((a) => a.key === key) ?? ATTRS[3];
+
+/** A data marker of radius r: filled (with a surface ring) or hollow. */
+export function Marker({ shape, x, y, r, color, hollow = false, ring = C.surface, ringWidth = 2 }: {
+  shape: (typeof ATTRS)[number]['shape']; x: number; y: number; r: number; color: string; hollow?: boolean; ring?: string; ringWidth?: number;
+}) {
+  const paint = hollow
+    ? { fill: 'none', stroke: color, strokeWidth: 1.5 }
+    : { fill: color, stroke: ring, strokeWidth: ringWidth, paintOrder: 'stroke' as const };
+  const rr = hollow ? r - 0.75 : r;
+  if (shape === 'circle') return <circle cx={x} cy={y} r={rr} {...paint} />;
+  if (shape === 'square') { const s = rr * 0.9; return <rect x={x - s} y={y - s} width={2 * s} height={2 * s} rx={1.5} {...paint} />; }
+  const pts = shape === 'triangle'
+    ? [[x, y - rr * 1.2], [x + rr * 1.1, y + rr * 0.8], [x - rr * 1.1, y + rr * 0.8]]
+    : [[x, y - rr * 1.25], [x + rr * 1.25, y], [x, y + rr * 1.25], [x - rr * 1.25, y]];
+  return <polygon points={pts.map((p) => p.join(',')).join(' ')} strokeLinejoin="round" {...paint} />;
+}
+
 /** Width of a container element, kept in sync with ResizeObserver. */
 export function useWidth<T extends HTMLElement>(initial = 640) {
   const ref = useRef<T>(null);

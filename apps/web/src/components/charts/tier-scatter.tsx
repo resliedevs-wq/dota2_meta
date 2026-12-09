@@ -2,15 +2,18 @@
 /* eslint-disable @next/next/no-img-element */
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
-import { C, linear, niceDomain, niceTicks, pctTick, textWidth, TipRow, Tooltip, useMounted, useWidth } from './core';
+import { ATTRS, attrOf, type AttrKey, C, linear, Marker, niceDomain, niceTicks, pctTick, textWidth, TipRow, Tooltip, useMounted, useWidth } from './core';
 
 export interface TierPoint {
   heroId: number; slug: string; name: string; img: string | undefined;
   games: number; wins: number; winRate: number; pickRate: number; lowSample: boolean;
+  /** Primary attribute: str | agi | int | all. */
+  attr: string;
 }
 
 const M = { top: 28, right: 20, bottom: 40, left: 48 };
-const R = 5; // 10px markers
+const R = 5.5; // 11px markers
+const RX = R * 1.25; // marker extent incl. diamond/triangle tips
 const HIT = 24; // hover radius in px
 const LABEL_SIZE = 10.5;
 
@@ -22,9 +25,10 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
   const [hover, setHover] = useState<TierPoint | null>(null);
   const mounted = useMounted();
 
-  const shown = useMemo(() => points.filter((p) => !hideFew || !p.lowSample), [points, hideFew]);
+  const [attrsOn, setAttrsOn] = useState<Set<AttrKey>>(() => new Set(ATTRS.map((a) => a.key)));
+  const shown = useMemo(() => points.filter((p) => (!hideFew || !p.lowSample) && attrsOn.has(attrOf(p.attr).key)), [points, hideFew, attrsOn]);
   // Tall enough that most dots have room for a name label.
-  const height = width < 520 ? 560 : 860;
+  const height = width < 520 ? 640 : width < 1000 ? 900 : 1100;
   const iw = Math.max(10, width - M.left - M.right);
   const ih = height - M.top - M.bottom;
 
@@ -49,13 +53,13 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
     const overlaps = (b: { x: number; y: number; w: number; h: number }) =>
       b.x < 0 || b.x + b.w > iw || b.y < -M.top + 18 || b.y + b.h > ih ||
       placed.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y) ||
-      dots.some((d) => d.x > b.x - R && d.x < b.x + b.w + R && d.y > b.y - R && d.y < b.y + b.h + R);
+      dots.some((d) => d.x > b.x - RX && d.x < b.x + b.w + RX && d.y > b.y - RX && d.y < b.y + b.h + RX);
     const h = LABEL_SIZE + 3;
     for (const p of shown.toSorted((a, b) => b.games - a.games)) {
       const cx = sx(p.pickRate);
       const cy = sy(p.winRate);
       const w = textWidth(p.name, LABEL_SIZE) + 2;
-      const g = R + 2;
+      const g = RX + 2;
       const candidates = [
         { x: cx + g, y: cy - h / 2, anchor: 'start' as const },
         { x: cx - g - w, y: cy - h / 2, anchor: 'end' as const },
@@ -91,11 +95,18 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
+        {ATTRS.map((a) => {
+          const on = attrsOn.has(a.key);
+          return (
+            <button key={a.key} type="button" aria-pressed={on} title={`Show or hide ${a.label.toLowerCase()} heroes`}
+              onClick={() => setAttrsOn((s) => { const n = new Set(s); if (n.has(a.key)) n.delete(a.key); else n.add(a.key); return n.size ? n : s; })}
+              className={`inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-panel-2 ${on ? 'text-text' : 'line-through opacity-50'}`}>
+              <svg width="14" height="14" aria-hidden><Marker shape={a.shape} x={7} y={7} r={5} color={a.color} ringWidth={0} /></svg> {a.label}
+            </button>
+          );
+        })}
         <span className="inline-flex items-center gap-1.5">
-          <svg width="12" height="12" aria-hidden><circle cx="6" cy="6" r="5" fill={C.series} /></svg> Hero
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <svg width="12" height="12" aria-hidden><circle cx="6" cy="6" r="4.25" fill="none" stroke={C.series} strokeWidth="1.5" /></svg> Few games (wide uncertainty)
+          <svg width="14" height="14" aria-hidden><circle cx="7" cy="7" r="4.5" fill="none" stroke={C.axis} strokeWidth="1.5" /></svg> Hollow = few games
         </span>
         <label className="ml-auto inline-flex cursor-pointer items-center gap-2">
           <input type="checkbox" checked={hideFew} onChange={(e) => setHideFew(e.target.checked)} className="accent-accent" />
@@ -125,17 +136,16 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
             <text x={iw / 2} y={ih + 34} textAnchor="middle" fontSize={11} fill={C.axis}>{pickLabel} →</text>
             <text x={-M.left + 2} y={-16} fontSize={11} fill={C.axis}>↑ Win rate</text>
 
-            {shown.map((p) => (
-              p.lowSample
-                ? <circle key={p.heroId} cx={sx(p.pickRate)} cy={sy(p.winRate)} r={R - 0.75} fill="none" stroke={C.series} strokeWidth={1.5} opacity={0.75} />
-                : <circle key={p.heroId} cx={sx(p.pickRate)} cy={sy(p.winRate)} r={R} fill={C.series} stroke={C.surface} strokeWidth={2} paintOrder="stroke" />
-            ))}
+            {shown.map((p) => {
+              const a = attrOf(p.attr);
+              return <Marker key={p.heroId} shape={a.shape} x={sx(p.pickRate)} y={sy(p.winRate)} r={R} color={a.color} hollow={p.lowSample} />;
+            })}
             {labels.map((l) => (
               <text key={`l${l.p.heroId}`} x={l.anchor === 'end' ? l.x + l.w : l.x} y={l.y + l.h / 2} dy="0.32em" textAnchor={l.anchor}
                 fontSize={LABEL_SIZE} fill={l.p.lowSample ? C.axis : C.text} stroke={C.surface} strokeWidth={3} paintOrder="stroke">{l.p.name}</text>
             ))}
             {hover && (
-              <circle cx={sx(hover.pickRate)} cy={sy(hover.winRate)} r={R + 2} fill={C.series} stroke={C.text} strokeWidth={2} />
+              <Marker shape={attrOf(hover.attr).shape} x={sx(hover.pickRate)} y={sy(hover.winRate)} r={R + 2} color={attrOf(hover.attr).color} ring={C.text} />
             )}
             <rect x={-R} y={-R} width={iw + 2 * R} height={ih + 2 * R} fill="transparent"
               style={{ cursor: hover ? 'pointer' : 'default' }}
@@ -149,6 +159,7 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
               {hover.img && <img src={hover.img} alt="" className="h-5 w-9 rounded object-cover" />}
               {hover.name}
             </div>
+            <TipRow label="Attribute" value={attrOf(hover.attr).label} />
             <TipRow label="Win rate" value={`${(hover.winRate * 100).toFixed(1)}%`} />
             <TipRow label={pickLabel} value={`${(hover.pickRate * 100).toFixed(1)}%`} />
             <TipRow label="Games" value={hover.games.toLocaleString('en')} />

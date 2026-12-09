@@ -23,7 +23,7 @@ export default async function TierListPage({ searchParams }: { searchParams: Pro
   const points: TierPoint[] = stats.map((s) => {
     const h = heroes.get(s.heroId);
     return {
-      heroId: s.heroId, slug: h?.slug ?? String(s.heroId), name: h?.localizedName ?? `Hero ${s.heroId}`, img: cdn(h?.img),
+      heroId: s.heroId, slug: h?.slug ?? String(s.heroId), name: h?.localizedName ?? `Hero ${s.heroId}`, img: cdn(h?.img), attr: h?.primaryAttr ?? 'all',
       games: s.games, wins: s.wins, winRate: s.wins / s.games,
       // Share of all matches with this hero (in this position), so positions compare on one scale.
       pickRate: s.games / Math.max(1, matches),
@@ -44,7 +44,8 @@ export default async function TierListPage({ searchParams }: { searchParams: Pro
         <Filters base="/tier-list" grp={grp} position={position} />
       </div>
       {points.length ? (
-        <div className="rounded-lg border border-line bg-panel p-4">
+        // Breaks out of the page column to the full window width: more room for every hero's label.
+        <div className="relative left-1/2 w-[calc(100vw-3rem)] -translate-x-1/2 rounded-lg border border-line bg-panel p-3 sm:p-4">
           <TierScatter points={points} query={query} pickLabel={position === 0 ? 'Pick rate' : `Picked as ${positionLabel(position).toLowerCase()}`} />
         </div>
       ) : (
