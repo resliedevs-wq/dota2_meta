@@ -2,7 +2,7 @@ import type { GuideData, GuideItem, GuideWriteup } from '@dm/shared';
 import { createHash } from 'node:crypto';
 
 /** Bump when the prompt changes in a way that should rewrite every guide. */
-export const WRITER_VERSION = 5;
+export const WRITER_VERSION = 6;
 
 /** Situational items must cost at least this much (so early buys like Magic Wand or Bracer aren't "situational"). */
 export const SITUATIONAL_MIN_COST = 1000;
@@ -54,7 +54,7 @@ Items
 - start: the most common set for this hero's main role; mention a swap in the note if useful.
 - early, mid, late: 2–3 core items each, in buy order, from the item lists (any item there, cheap ones like Magic Wand included). Core = popular AND robust (Δ not clearly negative, enough games). A high-Δ item with a small share is situational, not core.
 - Late shares are naturally low (many games end before 30 minutes and only the first purchase counts), so still pick the 2–3 best late items by share and Δ together.
-- situational: 2–4 items ONLY from the SITUATIONAL CANDIDATES list, each with a concrete trigger (enemy heroes or damage type, lane state, game state). Gem of True Sight is a candidate when invisible or illusion heroes are a problem; use its held-at-end numbers, not purchases (supports usually buy it, cores often carry it).
+- situational: 2–5 items ONLY from the SITUATIONAL CANDIDATES list, each with a concrete trigger (enemy heroes or damage type, lane state, game state). A rare item is fine here when its trigger is clear. If Divine Rapier is a candidate, always include it (last), with its trigger: a late game where one more hit of damage wins fights, high ground or a stalemate, and you can keep it safe. Gem of True Sight is a candidate when invisible or illusion heroes are a problem; use its held-at-end numbers, not purchases (supports usually buy it, cores often carry it).
 - why/when/note: the gameplay purpose in at most ~12 words.
 
 Skills
@@ -122,7 +122,12 @@ export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
     L.push(`${label}:`);
     for (const it of g.items[slot]) L.push(itemLine(it, ctx));
   }
-  const candidates = [...new Set([...g.items.early, ...g.items.mid, ...g.items.late].map((i) => i.itemId))].filter((id) => ctx.isSituational(id));
+  const rare = (g.items.rare ?? []).filter((i) => ctx.isSituational(i.itemId));
+  if (rare.length) {
+    L.push('Rarer finished items (situational only, never core):');
+    for (const it of rare) L.push(itemLine(it, ctx));
+  }
+  const candidates = [...new Set([...g.items.early, ...g.items.mid, ...g.items.late, ...rare].map((i) => i.itemId))].filter((id) => ctx.isSituational(id));
   L.push('', `SITUATIONAL CANDIDATES (finished items of ${SITUATIONAL_MIN_COST}+ gold from the lists above, plus Gem of True Sight): ${[...candidates.map((id) => ctx.item(id)?.name ?? id), 'Gem of True Sight'].join(', ')}`);
   // Holding a gem at the end is biased toward wins (it drops when the carrier dies), so its win rate is not shown.
   L.push(g.gem ? `Gem of True Sight held at game end: ${pct(g.gem.share)} of games (n ${g.gem.games})` : 'Gem of True Sight held at game end: no games');

@@ -135,19 +135,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
         </div>
       </Card>
 
-      {own.length > 0 && (
-        <Card title="Abilities">
-          <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: 22 }}>
-            {own.map((a) => <Ability key={a.name} a={a} info={a.info as AbilityInfo} />)}
-          </div>
-        </Card>
-      )}
-
       {(upgrades?.scepter || upgrades?.shard) && (
         <Card title="Aghanim's upgrades">
           <div style={{ display: 'flex', gap: 32 }}>
             <Upgrade title="Aghanim's Scepter" icon={items.get("Aghanim's Scepter")} u={upgrades.scepter} abil={abil} />
             <Upgrade title="Aghanim's Shard" icon={items.get("Aghanim's Shard")} u={upgrades.shard} abil={abil} />
+          </div>
+        </Card>
+      )}
+
+      {own.length > 0 && (
+        <Card title="Abilities">
+          <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: 22 }}>
+            {own.map((a) => <Ability key={a.name} a={a} info={a.info as AbilityInfo} />)}
           </div>
         </Card>
       )}
@@ -208,7 +208,7 @@ function AbilityIcon({ a, size }: { a?: Icon | null; size: number }) {
 
 function ItemStep({ it, name, why }: { it?: Icon; name: string; why: string }) {
   return (
-    <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flex: 1 }}>
+    <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', width: '100%' }}>
       <ItemIcon it={it} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1 }}>
         <span style={{ fontWeight: 600 }}>{name}</span>

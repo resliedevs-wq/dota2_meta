@@ -78,7 +78,7 @@ export default async function HeroPage({ params, searchParams }: Props) {
           </section>
 
           {written ? (
-            <Writeup w={written.writeup} infographic={`/heroes/${slug}/infographic?grp=${grp}&pos=${pos}`}
+            <Writeup w={written.writeup} infographic={{ href: `/heroes/${slug}/infographic?grp=${grp}&pos=${pos}`, filename: `${slug}-${positionLabel(pos).toLowerCase().replace(/[^a-z]+/g, '-')}-${grp}.png` }}
               items={byName([...itemsById.values()].filter((i) => !i.name.startsWith('recipe_')))} abilities={byName(ownAbilities)} own={ownAbilities} />
           ) : (
             <section className="rounded-lg border border-dashed border-line bg-panel p-4">

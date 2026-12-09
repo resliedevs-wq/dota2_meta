@@ -33,6 +33,13 @@ describe('buildUserPrompt', () => {
       expect(text).toContain(s);
     }
   });
+  it('offers rare finished items (e.g. Divine Rapier) as situational candidates only', () => {
+    const t = buildUserPrompt({ ...guide, items: { ...guide.items, rare: [item(133, 0.02), item(2, 0.02)] } },
+      { ...ctx, item: (id) => (id === 133 ? { name: 'Divine Rapier', cost: 5600, info: null } : ctx.item(id)), isSituational: (id) => id === 3 || id === 133 });
+    expect(t).toContain('Rarer finished items (situational only, never core):\n- Divine Rapier');
+    expect(t).toMatch(/SITUATIONAL CANDIDATES[^\n]*Divine Rapier/);
+    expect(t).not.toMatch(/Rarer finished items[^]*Iron Branch — 2%/);
+  });
   it('removes unresolved %placeholders% from descriptions', () => expect(text).not.toMatch(/%damage%/));
 });
 

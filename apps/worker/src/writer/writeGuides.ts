@@ -130,7 +130,7 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
         allowed: {
           start: names(g.startingItems.flatMap((s) => s.items)),
           roadmap: names(listed),
-          situational: new Set([...names(listed.filter((id) => situational.has(id))), gemName]),
+          situational: new Set([...names([...listed, ...(g.items.rare ?? []).map((i) => i.itemId)].filter((id) => situational.has(id))), gemName]),
           abilities: new Set(own.map((a) => a.dname!)),
         },
       };

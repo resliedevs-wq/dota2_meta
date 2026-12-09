@@ -33,6 +33,9 @@ export interface GuideInput {
 
 const ITEMS_PER_SLOT = 6;
 const ITEM_MIN_SHARE = 0.03;
+/** Rarer items (e.g. Divine Rapier) kept for situational picks: at least this share of games. */
+const RARE_ITEM_MIN_SHARE = 0.01;
+const RARE_ITEMS = 20;
 const ITEM_PRIOR_GAMES = 20;
 const LANE_PRIOR_GAMES = 10;
 const TOP_N = 5;
@@ -92,21 +95,22 @@ function pickItems(input: GuideInput, heroWr: number): GuideData['items'] {
     const cur = bestSlot.get(r.itemId);
     if (!cur || r.games > (gamesBySlot.get(`${r.itemId}|${cur}`) ?? 0)) bestSlot.set(r.itemId, r.slot);
   }
+  const toItem = (r: GuideInput['items'][number]): GuideItem => {
+    const baseline = baselineWinRate(input, r.medianTimeS, heroWr);
+    const wr = shrink(r.wins, r.games, baseline, ITEM_PRIOR_GAMES);
+    return {
+      itemId: r.itemId, games: r.games, share: rate(r.games, input.hero.parsedGames),
+      winRate: rate(r.wins, r.games), winRateDelta: wr - baseline, medianTimeS: r.medianTimeS,
+    };
+  };
+  const inBestSlot = input.items.filter((r) => bestSlot.get(r.itemId) === r.slot).toSorted((a, b) => b.games - a.games);
   const out: GuideData['items'] = { early: [], mid: [], late: [] };
   for (const slot of ['early', 'mid', 'late'] as const) {
-    out[slot] = input.items
-      .filter((r) => r.slot === slot && r.games >= minGames && bestSlot.get(r.itemId) === slot)
-      .toSorted((a, b) => b.games - a.games)
-      .slice(0, ITEMS_PER_SLOT)
-      .map((r): GuideItem => {
-        const baseline = baselineWinRate(input, r.medianTimeS, heroWr);
-        const wr = shrink(r.wins, r.games, baseline, ITEM_PRIOR_GAMES);
-        return {
-          itemId: r.itemId, games: r.games, share: rate(r.games, input.hero.parsedGames),
-          winRate: rate(r.wins, r.games), winRateDelta: wr - baseline, medianTimeS: r.medianTimeS,
-        };
-      });
+    out[slot] = inBestSlot.filter((r) => r.slot === slot && r.games >= minGames).slice(0, ITEMS_PER_SLOT).map(toItem);
   }
+  const listed = new Set([...out.early, ...out.mid, ...out.late].map((i) => i.itemId));
+  const rareMin = Math.max(3, Math.ceil(RARE_ITEM_MIN_SHARE * input.hero.parsedGames));
+  out.rare = inBestSlot.filter((r) => !listed.has(r.itemId) && r.games >= rareMin).slice(0, RARE_ITEMS).map(toItem);
   return out;
 }
 

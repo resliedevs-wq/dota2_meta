@@ -77,9 +77,11 @@ talents) and the old text is over a day old. Limits: `WRITEUP_PER_RUN` (20), `WR
 Only role guides get text (the all-roles guide is a fallback for a hero without any), and hero pages
 open on the hero's most-played role. Situational items must be finished (nothing builds from them) and
 cost 1,000+ gold; exceptions: Blink, Scepter, Force Staff, Eul's, Orchid, Atos, Shadow Blade, Mekansm
-and Travel/Arcane/Phase Boots. Gem is always allowed.
+and Travel/Arcane/Phase Boots. Gem is always allowed. Besides the six most-bought items per phase, each
+guide keeps rarer items (1%+ of games) as situational candidates; Divine Rapier is always included
+when it is one.
 
-"Generate infographics" on a hero page renders `/heroes/<slug>/infographic?grp=&pos=`: a PNG of the
+The image icon in a hero's How to play card ("Generate infographics") shows, in the page, `/heroes/<slug>/infographic?grp=&pos=`: a PNG of the
 written guide, the hero's abilities and its Aghanim's Scepter/Shard upgrades (Inter font, OFL, in
 `apps/web/src/assets/fonts`).
 

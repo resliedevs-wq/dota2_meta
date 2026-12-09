@@ -46,6 +46,13 @@ describe('buildGuide', () => {
     expect(g.items.early[0]!.share).toBeCloseTo(150 / 180);
   });
 
+  it('keeps rarer items past the per-slot cap (1%+ of games) for situational picks', () => {
+    const late = Array.from({ length: 7 }, (_, i) => ({ slot: 'late' as const, itemId: 20 + i, games: 30 - i, wins: 15, medianTimeS: 2400 }));
+    const r = buildGuide(input({ items: [...input().items, ...late, { slot: 'late', itemId: 133, games: 3, wins: 2, medianTimeS: 2700 }] }));
+    expect(r.items.late.map((i) => i.itemId)).toEqual([20, 21, 22, 23, 24, 25]);
+    expect(r.items.rare?.map((i) => i.itemId)).toEqual([26, 133]); // 12 (2 games) stays out
+  });
+
   it('compares item win rate with games of similar length', () => {
     // Item 11 bought at 25:00 → baseline uses only games of 25+ min (bucket 8: 40% win rate).
     expect(g.items.mid[0]!.winRateDelta).toBeGreaterThan(0.1);
