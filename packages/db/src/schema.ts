@@ -433,6 +433,8 @@ const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () =>
 /** Rendered guide infographics (PNG), one per written guide; re-rendered when the text or renderer changes. */
 export const guideInfographics = pgTable('guide_infographics', {
   ...aggKey,
+  /** 'dark' or 'light'. */
+  theme: text().notNull().default('dark'),
   /** guide_writeups.created_at of the text it shows. */
   writeupAt: ts().notNull(),
   /** Renderer version (INFOGRAPHIC_VERSION) it was made with. */
@@ -443,4 +445,4 @@ export const guideInfographics = pgTable('guide_infographics', {
   /** Layout px past the right edge (0 = fits); > 0 means the image is cut off. */
   overflow: integer().notNull(),
   createdAt: ts().notNull().defaultNow(),
-}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.theme] })]);

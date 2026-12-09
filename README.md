@@ -89,7 +89,8 @@ The image icon in a hero's How to play card ("Generate infographics") shows, in 
 `/heroes/<slug>/infographic?grp=&pos=`: a 2400 px PNG of the written guide, the hero's Aghanim's
 Scepter/Shard upgrades and its abilities. The renderer is `packages/infographic` (satori lays it out at
 1200 px, sharp rasterizes at 2×; Inter font, OFL). After every `write-guides` run the worker renders the
-images of new or rewritten guides into `guide_infographics` (`INFOGRAPHIC_PER_RUN`, 120); the route
+images (dark and light, following the site theme when opened) of new or rewritten guides into
+`guide_infographics` (`INFOGRAPHIC_PER_RUN`, 60 guides); the route
 serves the stored PNG, or renders and stores it if it's missing. Bump `INFOGRAPHIC_VERSION` after a layout
 change and everything is re-rendered over the next runs (`pnpm job render-infographics` to do it now).
 Each render records `overflow`, the px past the right edge; the job logs any image that is cut off.

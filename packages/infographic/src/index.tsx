@@ -18,7 +18,14 @@ import sharp from 'sharp';
 /** Bump when the layout changes: every stored infographic is re-rendered by the next render run. */
 export const INFOGRAPHIC_VERSION = 1;
 
-const C = { bg: '#0e1116', panel: '#161b22', panel2: '#1d232c', line: '#2a313c', text: '#e6e9ee', muted: '#8b95a3', accent: '#ea580c' };
+/** Same tokens as the site's themes (apps/web globals.css). */
+const PALETTES = {
+  dark: { bg: '#0e1116', panel: '#161b22', panel2: '#1d232c', line: '#2a313c', text: '#e6e9ee', muted: '#8b95a3', accent: '#ea580c' },
+  light: { bg: '#e9ecef', panel: '#f8f9fa', panel2: '#e3e6ea', line: '#d0d5db', text: '#1b1f24', muted: '#57616b', accent: '#d9530a' },
+};
+export type InfographicTheme = keyof typeof PALETTES;
+export const INFOGRAPHIC_THEMES = Object.keys(PALETTES) as InfographicTheme[];
+type Palette = (typeof PALETTES)['dark'];
 const W = 1200;
 /** Pixel density: the layout is 1200 px wide; the SVG is rasterized at SCALE× (2400 px wide). */
 export const INFOGRAPHIC_SCALE = 2;
@@ -71,8 +78,8 @@ export type InfographicData = NonNullable<Awaited<ReturnType<typeof loadInfograp
  * boxes satori writes as overflow masks; those masks are then dropped: nothing should overflow, and
  * rasterizing them nested is what makes a render slow (47 s → 1.5 s at 2×).
  */
-export async function renderInfographic(d: InfographicData, opts: { fontDir?: string; scale?: number } = {}) {
-  const el = infographicElement(d);
+export async function renderInfographic(d: InfographicData, opts: { fontDir?: string; scale?: number; theme?: InfographicTheme } = {}) {
+  const el = themed(PALETTES[opts.theme ?? 'dark'])(d);
   const svg = await satori(el, { width: W, fonts: await loadFonts(opts.fontDir ?? DEFAULT_FONT_DIR) });
   let right = 0;
   for (const m of svg.matchAll(/<mask id="satori_om-[^"]*"><rect x="([-\d.]+)" y="[-\d.]+" width="([\d.]+)"/g)) {
@@ -84,8 +91,11 @@ export async function renderInfographic(d: InfographicData, opts: { fontDir?: st
   return { png: data, width: info.width, height: info.height, overflow: Math.max(0, Math.ceil(right - W)) };
 }
 
-export const infographicFilename = (slug: string, k: GuideKey) =>
-  `${slug}-${(POSITION_NAMES[k.position] ?? 'all').toLowerCase().replace(/[^a-z]+/g, '-')}-${k.grp}.png`;
+export const infographicFilename = (slug: string, k: GuideKey, theme: InfographicTheme = 'dark') =>
+  `${slug}-${(POSITION_NAMES[k.position] ?? 'all').toLowerCase().replace(/[^a-z]+/g, '-')}-${k.grp}${theme === 'light' ? '-light' : ''}.png`;
+
+/** The layout and its parts, drawn with palette C (one closure per theme, so concurrent renders can't mix). */
+function themed(C: Palette) {
 
 function infographicElement({ hero, g, w, items, own, key, writeupAt }: InfographicData) {
   const { patch, grp } = key;
@@ -325,4 +335,7 @@ function Upgrade({ title, icon, u, abil }: { title: string; icon?: Icon; u: Hero
       </div>
     </div>
   );
+}
+
+  return infographicElement;
 }

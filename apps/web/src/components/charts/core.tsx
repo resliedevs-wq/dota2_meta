@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 
 /**
  * Chart colours per theme. Series, diverging and attribute colours come from the dataviz reference palette
- * and are validated with validate_palette.js against each theme's panel surface (dark #161b22, light #ffffff):
+ * and are validated with validate_palette.js against each theme's panel surface (dark #161b22, light #f8f9fa):
  * attributes pass all-pairs in both (red↔green CVD ΔE 7.2 dark / 8.3 light, so each attribute also has
  * its own marker shape).
  */
@@ -20,9 +20,9 @@ const DARK = {
   attrs: { str: '#f0605a', agi: '#2d9d4a', int: '#338ced', all: '#7a4bd8' },
 };
 const LIGHT: typeof DARK = {
-  surface: '#ffffff',
-  grid: '#e3e6ea',
-  axis: '#5c6670',
+  surface: '#f8f9fa',
+  grid: '#dde1e6',
+  axis: '#57616b',
   text: '#1b1f24',
   series: '#257de0',
   reference: '#9aa3ad',

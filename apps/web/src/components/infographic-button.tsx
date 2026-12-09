@@ -2,9 +2,19 @@
 
 import { useEffect, useState } from 'react';
 
+function currentTheme(): 'dark' | 'light' {
+  const t = document.documentElement.dataset.theme;
+  if (t === 'light' || t === 'dark') return t;
+  return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+
 /** Icon button that generates the guide infographic (a PNG) and shows it in an in-page viewer. */
-export function InfographicButton({ href, filename }: { href: string; filename: string }) {
+export function InfographicButton({ href: base, filename: baseName }: { href: string; filename: string }) {
   const [open, setOpen] = useState(false);
+  // The image follows the site's theme at the moment it is opened.
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const href = `${base}&theme=${theme}`;
+  const filename = theme === 'light' ? baseName.replace(/\.png$/, '-light.png') : baseName;
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
 
   useEffect(() => {
@@ -20,7 +30,7 @@ export function InfographicButton({ href, filename }: { href: string; filename: 
   return (
     <>
       <button type="button" className={btn} title="Generate infographics" aria-label="Generate infographics"
-        onClick={() => { setState('loading'); setOpen(true); }}>
+        onClick={() => { setTheme(currentTheme()); setState('loading'); setOpen(true); }}>
         <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <rect x="3" y="3" width="18" height="18" rx="2" />
           <circle cx="8.5" cy="8.5" r="1.5" />
