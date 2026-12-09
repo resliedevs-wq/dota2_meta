@@ -88,7 +88,10 @@ API keys live in files under `./secrets/` (git-ignored), referenced by `STEAM_AP
 SITE_PASSWORD=… docker compose --profile app up -d --build
 ```
 
-The web app listens on `127.0.0.1:3000`. Put a reverse proxy with HTTPS (e.g. Caddy) in front of it.
+The web app listens on `127.0.0.1:3000` by default. To share it on your Tailscale network only,
+set `WEB_BIND=<this machine's tailscale IP>` in `.env` (or keep 127.0.0.1 and use `tailscale serve`).
+
+The containers run as uid 1000, so the key files need `chown 1000:1000 secrets/*` (keep them `chmod 600`).
 
 ## Checks
 

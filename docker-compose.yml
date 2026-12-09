@@ -36,7 +36,8 @@ services:
     environment:
       DATABASE_URL: postgres://dota:dota@db:5432/dota_meta
       SITE_PASSWORD: ${SITE_PASSWORD:-}
-    ports: ["127.0.0.1:3000:3000"]
+    # WEB_BIND=<tailscale ip> publishes the site to your tailnet only (default: this machine only)
+    ports: ["${WEB_BIND:-127.0.0.1}:3000:3000"]
 
 volumes:
   pgdata:
