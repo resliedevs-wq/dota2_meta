@@ -1,5 +1,5 @@
 // Long-running worker: scheduled jobs through pg-boss (queue stored in Postgres) plus the
-// continuous ingestion loops (Steam → STRATZ rank screen → STRATZ details).
+// continuous ingestion loops (OpenDota discovery → STRATZ rank screen → STRATZ match details).
 import { createDb } from '@dm/db';
 import { PgBoss } from 'pg-boss';
 import { config } from './config.ts';

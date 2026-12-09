@@ -13,15 +13,26 @@ operations (nightly backups, raw-data retention, a stall watchdog). Next: LLM-wr
 ## How match data flows
 
 ```
-Steam match feed (every public match, in order)
-  └─ keep EU ranked All Pick ──► pending_matches
-        └─ STRATZ rank (20 matches per call) ── below Divine → counted in daily_ingest_stats, dropped
-              └─ Divine+ ──► matches + match_players (items, skill build, bans from Steam)
-                    └─ ~45 min later: STRATZ details (positions, lanes, lane results, timed purchases,
-                       account ids); retried while the replay isn't parsed yet
+OpenDota public match list (every 10 min, last 4 h)
+  └─ EU ranked All Pick with average rank ≥ Legend (keeps every Divine+ match) ──► pending_matches
+        └─ STRATZ rank (100 matches per call) ── below Divine → counted in daily_ingest_stats, dropped
+              └─ Divine+ ──► matches
+                    └─ ~45 min later: full STRATZ match (50 per call): players, items, skill build,
+                       picks/bans, and once parsed: positions, lanes, lane results, timed purchases
                           └─ Immortal matches: players ──► OpenDota leaderboard rank (every 30 min)
                                 └─ Top 1000 flag = ≥5 of 10 players in the EU top 1000
 ```
+
+**History backfill.** On first start the worker plans a backfill from the newest patch release
+(e.g. 7.42a) up to now. It reads one hour of OpenDota's match list at a time, newest first, and
+those matches are ranked and fetched only with spare STRATZ budget, after live games. Progress is
+on `/status`. To run it again (e.g. after a new patch), delete the `backfill` row in `sync_state`
+and restart the worker.
+
+**Why not Steam's match feed?** We started with Steam's `GetMatchHistoryBySequenceNum` (every public
+match in the world, ~150k/hour at peak). Its rate limiting allowed ~78k/hour, so live collection fell
+behind every afternoon. OpenDota already indexes that feed; asking it only for EU high-rank
+candidates is ~30× less data.
 
 The `/status` page shows how far behind each step is.
 
@@ -40,6 +51,19 @@ and both rank groups, then writes one guide per hero × position × rank group t
 
 Positions get their own guide when ≥10% of the hero's games are played there. Guides below 200
 games (50 in Top 1000) are flagged as small samples. The written summary is a placeholder for now.
+
+## Big names
+
+`/big-names` follows verified pros (OpenDota's pro directory, refreshed daily) plus EU top-100
+leaderboard players. We already store every EU Divine+ game, so their EU games are all there. Per hero
+(and position), the share of games in which each core item is bought is compared between big names
+and the rest of Divine+ with Fisher's exact test. A difference is shown when it's at least 10 points
+and survives a Benjamini–Hochberg correction across all hero × item tests (5% false-discovery
+rate). A hero is compared only once ≥3 different big names played it ≥10 times. Hero pages show the
+same comparison as a chart.
+
+Only verified pros whose match data is public on Steam are listed by name. Hidden profiles and
+leaderboard-only players count toward the numbers but are never shown individually.
 
 ## Charts
 
@@ -64,9 +88,10 @@ colour-blind-checked palette.
 
 ## Data sources
 
-- **Steam Web API** for match discovery (every public match, filtered to EU servers)
-- **STRATZ** for match rank, positions, item purchase timings, skill order and laning
-- **OpenDota** for players' EU leaderboard rank
+- **OpenDota** for match discovery (explorer SQL over its public match list), players' EU
+  leaderboard rank, and the verified-pro directory
+- **STRATZ** for match rank and the match itself: players, items, purchase timings, skill order,
+  picks/bans, positions and laning
 - **dotaconstants** for heroes, items, abilities, facets and server regions
 - **dota2.com datafeed** for official patch notes
 
@@ -89,7 +114,7 @@ pnpm job sync-constants                 # heroes, items, abilities, facets, clus
 pnpm job patch-watch                    # imports all official patch notes (~2 min the first time)
 pnpm dev:web                            # http://localhost:3000
 pnpm worker                             # scheduler + ingestion loops (needs the API keys)
-pnpm job loop:steam-ingest 3            # or run a few iterations of one loop by hand
+pnpm job loop:discover 1                # or run a few iterations of one loop by hand
 ```
 
 API keys live in files under `./secrets/` (git-ignored), referenced by `STEAM_API_KEY_FILE` and
@@ -113,7 +138,7 @@ The containers run as uid 1000, so the key files need `chown 1000:1000 secrets/*
 | Backups | The `backup` service runs `pg_dump` nightly at 03:20 UTC into `./backups/` (git-ignored) and keeps 7 daily + 4 weekly (Sunday) dumps. `docker compose run --rm backup now` takes one immediately. **Copy `./backups/` off the machine** (rclone, rsync, …) — a dead disk takes both. |
 | Restore | `ops/restore.sh backups/dota_meta-YYYY-MM-DD.dump` (stops worker and web, replaces all data, starts them again). |
 | Retention | The daily `prune` job (03:40 UTC) deletes per-match rows of all but the newest `RAW_KEEP_PATCHES` gameplay patches (default 2). Aggregates, guides and trends of older patches stay. Players not seen in an Immortal match for 90 days are forgotten. Raw data grows roughly 4–5 GB per month at full volume. |
-| Alerts | The `watchdog` job (every 10 min) reports a loop that hasn't completed for 20 min, or a Steam feed more than 3 h behind, once when it starts and once when it recovers. It logs these, and posts them to Discord when `DISCORD_WEBHOOK_URL` is set (as are new patches). |
+| Alerts | The `watchdog` job (every 10 min) reports a loop that hasn't completed for 20 min, or no new EU match found for 3 h, once when it starts and once when it recovers. It logs these, and posts them to Discord when `DISCORD_WEBHOOK_URL` is set (as are new patches). |
 | Logs | `docker compose logs -f worker`; each container keeps at most 5 × 10 MB of logs. |
 | Update | `git pull && docker compose --profile app up -d --build` (the worker applies migrations on start). |
 | Pipeline health | The `/status` page. |

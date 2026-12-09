@@ -3,7 +3,10 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Filters } from '@/components/filters';
 import { AbilityImg, HeroImg, ItemImg } from '@/components/icons';
+import { ItemCompare } from '@/components/charts/item-compare';
+import { cdn } from '@/lib/format';
 import { TrendCharts } from '@/components/charts/trend-charts';
+import { bigNameComparison, MIN_BIG_GAMES, MIN_BIG_PLAYERS } from '@/lib/bigNames';
 import { abilityMap, currentPatch, guidesForHero, heroBySlug, heroMap, heroPatchChanges, heroTrend, itemMap, recentPatchMarks } from '@/lib/data';
 import { groupLabel, mmss, parseGroup, parsePosition, pct, positionLabel, signedPct, wrClass } from '@/lib/labels';
 
@@ -34,9 +37,11 @@ export default async function HeroPage({ params, searchParams }: Props) {
     ...(g.skills.top?.build ?? []), ...g.skills.alternatives.flatMap((b) => b.build),
     ...g.skills.maxOrder.map((m) => m.abilityId), ...g.skills.talents.flatMap((t) => t.options.map((o) => o.abilityId)),
   ] : [];
-  const [changes, trend, patchMarks] = await Promise.all([
-    heroPatchChanges(hero.id, patch), heroTrend(hero.id, grp, requestedPos), recentPatchMarks(),
+  const [changes, trend, patchMarks, comparison] = await Promise.all([
+    heroPatchChanges(hero.id, patch), heroTrend(hero.id, grp, requestedPos), recentPatchMarks(), bigNameComparison(patch, requestedPos),
   ]);
+  const big = comparison.find((c) => c.heroId === hero.id);
+  const bigEnough = !!big && big.big.games >= MIN_BIG_GAMES && big.big.players >= MIN_BIG_PLAYERS;
   const hasTrend = trend.some((d) => d.games > 0);
   const changedAbilityIds = changes.filter((c) => c.entityType === 'ability' && c.entityId != null).map((c) => c.entityId!);
   const [heroes, itemsById, abilities] = await Promise.all([heroMap(), itemMap(), abilityMap([...new Set([...abilityIds, ...changedAbilityIds])])]);
@@ -83,6 +88,24 @@ export default async function HeroPage({ params, searchParams }: Props) {
           <PairsSection g={g} heroes={heroes} />
           {g.lane && <LaneSection lane={g.lane} heroes={heroes} />}
         </>
+      )}
+
+      {big && big.big.games > 0 && (
+        <Section title="Big names" note={`${big.big.games} game${big.big.games === 1 ? '' : 's'} by ${big.big.players} pro / top-100 player${big.big.players === 1 ? '' : 's'} · vs ${big.base.games.toLocaleString('en')} other Divine+ games`}>
+          <div id="big-names" className="scroll-mt-4 rounded-lg border border-line bg-panel p-4">
+            {bigEnough && big.items.length ? (
+              <ItemCompare bigGames={big.big.games} baseGames={big.base.games} rows={big.items.slice(0, 14).map((i) => {
+                const it = itemsById.get(i.itemId);
+                return { ...i, name: it?.dname ?? it?.name ?? `Item ${i.itemId}`, img: cdn(it?.img) };
+              })} />
+            ) : (
+              <p className="text-sm text-muted">
+                Not enough yet to compare: needs {MIN_BIG_GAMES} games from {MIN_BIG_PLAYERS}+ different big names.{' '}
+                <Link href="/big-names" className="underline hover:text-text">All big-name differences →</Link>
+              </p>
+            )}
+          </div>
+        </Section>
       )}
 
       {hasTrend && (

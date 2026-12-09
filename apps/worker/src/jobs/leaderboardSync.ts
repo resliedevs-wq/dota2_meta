@@ -17,7 +17,7 @@ const RECOMPUTE_DAYS = 30;
  * then recomputes the Top-1000 flags of recent Immortal matches.
  */
 export async function leaderboardSync(db: Db, opendota: OpenDotaClient) {
-  const dailyBudget = Number(process.env.OPENDOTA_DAILY_BUDGET) || 2500;
+  const dailyBudget = Number(process.env.OPENDOTA_DAILY_BUDGET) || 2000;
   const today = new Date().toISOString().slice(0, 10);
   const usage = (await getState<{ day: string; used: number }>(db, 'opendota:usage')) ?? { day: today, used: 0 };
   if (usage.day !== today) Object.assign(usage, { day: today, used: 0 });

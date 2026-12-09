@@ -1,71 +1,71 @@
 import { describe, expect, it } from 'vitest';
-import type { SteamMatch } from '../clients/steam.ts';
-import { isWanted } from '../loops/steamIngest.ts';
-import { laneOutcomeFor, positionNumber, steamMatchToRows, toSlot } from './transform.ts';
+import { laneOutcomeFor, leaverCode, positionNumber, stratzMatchToRows, toSlot, type StratzMatch, type StratzPlayer } from './transform.ts';
 
-const player = (slot: number, extra: Partial<SteamMatch['players'][number]> = {}) => ({
-  account_id: 4294967295, player_slot: slot, hero_id: 10 + slot, hero_variant: 1,
-  item_0: 1, item_1: 2, item_2: 0, item_3: 0, item_4: 0, item_5: 0, item_neutral: 1500,
-  kills: 1, deaths: 2, assists: 3, last_hits: 4, denies: 5, gold_per_min: 400, xp_per_min: 500, level: 20,
-  ability_upgrades: [{ ability: 7, time: 300, level: 2 }, { ability: 5, time: 100, level: 1 }],
+const player = (slot: number, extra: Partial<StratzPlayer> = {}): StratzPlayer => ({
+  playerSlot: slot, heroId: 10 + slot, isRadiant: slot < 128, isVictory: slot >= 128,
+  steamAccountId: 100 + slot, steamAccount: { isAnonymous: true, seasonRank: 75 },
+  kills: 1, deaths: 2, assists: 3, numLastHits: 4, numDenies: 5, goldPerMinute: 400, experiencePerMinute: 500, networth: 9000, level: 20,
+  leaverStatus: 'NONE', item0Id: 1, item1Id: 2, item2Id: null, item3Id: null, item4Id: null, item5Id: null,
+  backpack0Id: null, backpack1Id: null, backpack2Id: null, neutral0Id: 1500, variant: 1,
+  position: 'POSITION_1', lane: 'SAFE_LANE',
+  abilities: [{ abilityId: 7, time: 300 }, { abilityId: 5, time: -60 }],
+  stats: { itemPurchases: [{ itemId: 63, time: 400 }, { itemId: 29, time: -80 }] },
   ...extra,
 });
 
-const match: SteamMatch = {
-  match_id: 1, match_seq_num: 2, start_time: 1_800_000_000, duration: 2400, radiant_win: false,
-  cluster: 186, lobby_type: 7, game_mode: 22, human_players: 10,
-  players: [0, 1, 2, 3, 4, 128, 129, 130, 131, 132].map((s) => player(s, s === 129 ? { account_id: 42, leaver_status: 2 } : {})),
-  picks_bans: [{ is_pick: false, hero_id: 99, team: 1, order: 0 }],
-};
+const match = (parsed: boolean): StratzMatch => ({
+  id: 1, parsedDateTime: parsed ? 1_800_000_000 : null,
+  topLaneOutcome: 'TIE', midLaneOutcome: 'RADIANT_STOMP', bottomLaneOutcome: 'DIRE_VICTORY',
+  pickBans: [{ isPick: false, heroId: null, bannedHeroId: 99, isRadiant: null }, { isPick: true, heroId: 10, bannedHeroId: null, isRadiant: true }],
+  players: [0, 1, 2, 3, 4, 128, 129, 130, 131, 132].map((s) => player(s, s === 129 ? { steamAccount: { isAnonymous: false, seasonRank: 80 }, leaverStatus: 'ABANDONED' } : {})),
+});
 
-describe('steamMatchToRows', () => {
-  const rows = steamMatchToRows(match, { patchId: 3, rankTier: 75, divinePlus: true });
+describe('stratzMatchToRows', () => {
+  const rows = stratzMatchToRows(match(true));
 
-  it('maps slots, teams, wins and anonymous accounts', () => {
+  it('maps slots, teams, wins and profile visibility', () => {
     expect(rows.players.map((p) => p.slot)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    expect(rows.players[0]).toMatchObject({ isRadiant: true, win: false, accountId: null, facetId: 1, neutralItem: 1500 });
-    expect(rows.players[6]).toMatchObject({ isRadiant: false, win: true, accountId: 42 });
+    expect(rows.players[0]).toMatchObject({ isRadiant: true, win: false, accountId: 100, accountPublic: false, facetId: 1, neutralItem: 1500 });
+    expect(rows.players[6]).toMatchObject({ isRadiant: false, win: true, accountId: 229, accountPublic: true });
+    expect(rows.players[0]!.finalItems).toEqual([1, 2, 0, 0, 0, 0]);
   });
 
-  it('orders the skill build by hero level', () => {
+  it('orders skills and purchases by game time', () => {
     expect(rows.players[0]!.skillAbilityIds).toEqual([5, 7]);
-    expect(rows.players[0]!.skillTimes).toEqual([100, 300]);
+    expect(rows.players[0]!.skillTimes).toEqual([-60, 300]);
+    expect(rows.players[0]!.purchaseItemIds).toEqual([29, 63]);
   });
 
-  it('flags leavers and maps bans', () => {
-    expect(rows.match).toMatchObject({ id: 1, hasLeaver: true, patchId: 3, rankTier: 75, durationS: 2400 });
-    expect(rows.picksBans).toEqual([{ matchId: 1, order: 0, heroId: 99, isPick: false, isRadiant: false }]);
+  it('fills parsed-only fields and lane results (Radiant safe lane = bottom)', () => {
+    expect(rows.players[0]).toMatchObject({ position: 1, lane: 'SAFE_LANE', laneOutcome: 'loss' });
+    const unparsed = stratzMatchToRows(match(false));
+    expect(unparsed.players[0]).toMatchObject({ position: null, laneOutcome: null, purchaseItemIds: null });
+    expect(unparsed.players[0]!.skillAbilityIds).toEqual([5, 7]);
   });
-});
 
-describe('isWanted', () => {
-  const eu = new Set([186]);
-  it('keeps EU ranked All Pick with 10 humans only', () => {
-    expect(isWanted(match, eu)).toBe(true);
-    expect(isWanted({ ...match, cluster: 121 }, eu)).toBe(false);
-    expect(isWanted({ ...match, game_mode: 23 }, eu)).toBe(false);
-    expect(isWanted({ ...match, lobby_type: 0 }, eu)).toBe(false);
-    expect(isWanted({ ...match, human_players: 9 }, eu)).toBe(false);
-  });
-});
-
-describe('laneOutcomeFor', () => {
-  const outcomes = { top: 'DIRE_STOMP', mid: 'TIE', bottom: 'RADIANT_VICTORY' } as const;
-  it('maps safe/off lanes to map lanes per team', () => {
-    expect(laneOutcomeFor(true, 'SAFE_LANE', outcomes)).toBe('win'); // radiant safe = bottom
-    expect(laneOutcomeFor(true, 'OFF_LANE', outcomes)).toBe('stomp_loss'); // radiant off = top
-    expect(laneOutcomeFor(false, 'SAFE_LANE', outcomes)).toBe('stomp_win'); // dire safe = top
-    expect(laneOutcomeFor(false, 'OFF_LANE', outcomes)).toBe('loss'); // dire off = bottom
-    expect(laneOutcomeFor(false, 'MID_LANE', outcomes)).toBe('draw');
-    expect(laneOutcomeFor(true, 'JUNGLE', outcomes)).toBeNull();
+  it('flags leavers and maps picks and bans in draft order', () => {
+    expect(rows.hasLeaver).toBe(true);
+    expect(rows.picksBans).toEqual([
+      { matchId: 1, order: 0, heroId: 99, isPick: false, isRadiant: null },
+      { matchId: 1, order: 1, heroId: 10, isPick: true, isRadiant: true },
+    ]);
   });
 });
 
-describe('small helpers', () => {
-  it('toSlot / positionNumber', () => {
-    expect(toSlot(3)).toBe(3);
-    expect(toSlot(130)).toBe(7);
-    expect(positionNumber('POSITION_4')).toBe(4);
+describe('helpers', () => {
+  it('maps slots, positions and leaver codes', () => {
+    expect(toSlot(0)).toBe(0);
+    expect(toSlot(132)).toBe(9);
+    expect(positionNumber('POSITION_3')).toBe(3);
     expect(positionNumber('UNKNOWN')).toBeNull();
+    expect(leaverCode('DISCONNECTED')).toBe(1);
+    expect(leaverCode('ABANDONED')).toBe(3);
+    expect(leaverCode(null)).toBe(0);
+  });
+
+  it('reads lane results from the player side', () => {
+    expect(laneOutcomeFor(false, 'SAFE_LANE', { top: 'RADIANT_STOMP' })).toBe('stomp_loss');
+    expect(laneOutcomeFor(true, 'MID_LANE', { mid: 'TIE' })).toBe('draw');
+    expect(laneOutcomeFor(true, 'JUNGLE', { mid: 'TIE' })).toBeNull();
   });
 });

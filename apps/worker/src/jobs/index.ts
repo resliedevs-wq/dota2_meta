@@ -5,6 +5,8 @@ import { aggregate } from './aggregate.ts';
 import { leaderboardSync } from './leaderboardSync.ts';
 import { patchWatch } from './patchWatch.ts';
 import { prune } from './prune.ts';
+import { syncBigNames } from './syncBigNames.ts';
+import { planBackfill } from '../loops/backfill.ts';
 import { syncConstants } from './syncConstants.ts';
 import { watchdog } from './watchdog.ts';
 
@@ -32,6 +34,7 @@ export const jobs: JobDef[] = [
     },
   },
   { name: 'sync-constants', cron: '0 */6 * * *', run: (db) => syncConstants(db) },
+  { name: 'sync-big-names', cron: '5 5 * * *', run: (db, ctx) => syncBigNames(db, ctx.services.opendota) },
   { name: 'leaderboard-sync', cron: '*/30 * * * *', run: (db, ctx) => leaderboardSync(db, ctx.services.opendota) },
   {
     // Every 15 minutes: rebuild aggregates for the current patch, then regenerate its guides.
@@ -45,4 +48,6 @@ export const jobs: JobDef[] = [
   },
   { name: 'watchdog', cron: '*/10 * * * *', run: (db) => watchdog(db) },
   { name: 'prune', cron: '40 3 * * *', run: (db) => prune(db) },
+  // Runs at startup (no cron): plans the history backfill once; later runs are no-ops.
+  { name: 'backfill-plan', run: (db) => planBackfill(db) },
 ];

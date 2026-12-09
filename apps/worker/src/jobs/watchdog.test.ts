@@ -4,7 +4,7 @@ import { findProblems } from './watchdog.ts';
 const now = Date.parse('2026-12-09T12:00:00Z');
 const ago = (min: number) => new Date(now - min * 60_000).toISOString();
 const healthy = new Map([
-  ['steam-ingest', { lastOkAt: ago(1) }],
+  ['discover', { lastOkAt: ago(1) }],
   ['stratz-screen', { lastOkAt: ago(2) }],
   ['stratz-details', { lastOkAt: ago(5) }],
 ]);
@@ -23,7 +23,7 @@ describe('watchdog.findProblems', () => {
     expect(p.get('loop:stratz-screen')).toContain('HTTP 429');
   });
 
-  it('flags a Steam feed that is hours behind', () => {
-    expect(findProblems(healthy, ago(5 * 60), now).get('steam-lag')).toContain('5 h behind');
+  it('flags discovery that has found nothing new for hours', () => {
+    expect(findProblems(healthy, ago(5 * 60), now).get('feed-lag')).toContain('5 h');
   });
 });

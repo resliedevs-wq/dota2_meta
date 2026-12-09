@@ -13,6 +13,7 @@ const nav = [
   { href: '/heroes', label: 'Heroes' },
   { href: '/tier-list', label: 'Tiers' },
   { href: '/matchups', label: 'Matchups' },
+  { href: '/big-names', label: 'Big names' },
   { href: '/patches', label: 'Patches' },
   { href: '/status', label: 'Status' },
 ];

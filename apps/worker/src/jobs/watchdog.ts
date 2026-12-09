@@ -5,14 +5,14 @@ import { getState, setState } from '../lib/state.ts';
 
 /** A loop that hasn't completed an iteration for this long is considered stuck. */
 const LOOP_STALE_MS = 20 * 60_000;
-/** The Steam feed may trail real time a little; alert when it is further behind than this. */
-const STEAM_LAG_MS = 3 * 3600_000;
-const LOOPS = ['steam-ingest', 'stratz-screen', 'stratz-details'];
+/** Newest discovered match: OpenDota trails real time a little; alert when it is further behind than this. */
+const FEED_LAG_MS = 3 * 3600_000;
+const LOOPS = ['discover', 'stratz-screen', 'stratz-details'];
 
 interface LoopHealth { lastOkAt?: string; lastError?: string; lastErrorAt?: string }
 
 /** Problems found right now, keyed so an ongoing problem is reported once (and its recovery once). */
-export function findProblems(loops: Map<string, LoopHealth>, steamLastEnd: string | undefined, now = Date.now()): Map<string, string> {
+export function findProblems(loops: Map<string, LoopHealth>, newestStart: string | undefined, now = Date.now()): Map<string, string> {
   const out = new Map<string, string>();
   for (const name of LOOPS) {
     const h = loops.get(name);
@@ -22,8 +22,8 @@ export function findProblems(loops: Map<string, LoopHealth>, steamLastEnd: strin
       out.set(`loop:${name}`, `Loop ${name} has not completed since ${h?.lastOkAt ?? 'never'}.${err}`);
     }
   }
-  if (steamLastEnd && now - Date.parse(steamLastEnd) > STEAM_LAG_MS) {
-    out.set('steam-lag', `Steam match feed is ${Math.round((now - Date.parse(steamLastEnd)) / 3600_000)} h behind real time.`);
+  if (newestStart && now - Date.parse(newestStart) > FEED_LAG_MS) {
+    out.set('feed-lag', `No new EU matches found for ${Math.round((now - Date.parse(newestStart)) / 3600_000)} h (OpenDota discovery).`);
   }
   return out;
 }
@@ -32,8 +32,8 @@ export function findProblems(loops: Map<string, LoopHealth>, steamLastEnd: strin
 export async function watchdog(db: Db) {
   const rows = await db.select().from(syncState).where(like(syncState.key, 'loop:%'));
   const loops = new Map(rows.map((r) => [r.key.slice('loop:'.length), r.value as LoopHealth]));
-  const steam = await getState<{ lastEndTime?: string }>(db, 'steam:seq');
-  const problems = findProblems(loops, steam?.lastEndTime);
+  const discover = await getState<{ newestStart?: string }>(db, 'discover');
+  const problems = findProblems(loops, discover?.newestStart);
 
   const prev = new Set((await getState<{ open: string[] }>(db, 'watchdog'))?.open ?? []);
   for (const [key, text] of problems) if (!prev.has(key)) await notify('watchdog', `⚠️ ${text}`);

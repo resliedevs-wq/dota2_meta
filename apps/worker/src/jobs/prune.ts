@@ -1,4 +1,4 @@
-import { matches, patches, players, type Db } from '@dm/db';
+import { discoveredMatches, matches, patches, players, type Db } from '@dm/db';
 import { and, desc, isNotNull, lt, sql } from 'drizzle-orm';
 
 /** Raw match rows are kept for this many gameplay patches (the current one and the one before). */
@@ -33,7 +33,10 @@ export async function prune(db: Db) {
   const cutoff = new Date(Date.now() - PLAYER_KEEP_DAYS * 86_400_000);
   const gone = await db.delete(players).where(and(isNotNull(players.lastSeenAt), lt(players.lastSeenAt, cutoff))).returning({ id: players.accountId });
 
-  const result = { keep, matchesDeleted, playersDeleted: gone.length };
+  // Discovery memory only needs to outlive the backfill window.
+  const seen = await db.delete(discoveredMatches).where(lt(discoveredMatches.discoveredAt, new Date(Date.now() - 30 * 86_400_000))).returning({ id: discoveredMatches.id });
+
+  const result = { keep, matchesDeleted, playersDeleted: gone.length, discoveredForgotten: seen.length };
   console.log('[prune]', JSON.stringify(result));
   return result;
 }

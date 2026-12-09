@@ -44,7 +44,9 @@ export default async function StatusPage() {
 
   const state = new Map(states.map((s) => [s.key, s.value as Record<string, unknown>]));
   const loops = states.filter((s) => s.key.startsWith('loop:')).map((s) => ({ name: s.key.slice(5), ...(s.value as LoopHealth) }));
-  const steam = state.get('steam:seq') as { lastEndTime?: string } | undefined;
+  const discover = state.get('discover') as { newestStart?: string; lastRunAt?: string } | undefined;
+  const backfill = state.get('backfill') as { fromVersion: string; from: number; upper: number; to: number; found: number; queued: number; done: boolean } | undefined;
+  const backfillPct = backfill && backfill.to > backfill.from ? (backfill.to - backfill.upper) / (backfill.to - backfill.from) : 0;
   const od = state.get('opendota:usage') as { day?: string; used?: number } | undefined;
   const m = m24[0]!;
   const watch = state.get('watchdog') as { messages?: string[]; checkedAt?: string } | undefined;
@@ -64,7 +66,7 @@ export default async function StatusPage() {
       ) : null}
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Tile label="Steam feed position" value={ago(steam?.lastEndTime)} hint="End time of the newest match read" />
+        <Tile label="Newest match found" value={ago(discover?.newestStart)} hint={`Start of the newest EU match on OpenDota · checked ${ago(discover?.lastRunAt)}`} />
         <Tile label="Waiting for rank" value={pending[0]?.total ?? 0} hint={`${pending[0]?.due ?? 0} due now`} />
         <Tile label="Waiting for details" value={backlog[0]?.n ?? 0} hint="Divine+ matches due for STRATZ details" />
         <Tile label="OpenDota calls today" value={od?.day === new Date().toISOString().slice(0, 10) ? od.used ?? 0 : 0} hint="Leaderboard-rank lookups" />
@@ -81,10 +83,26 @@ export default async function StatusPage() {
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-lg font-semibold">EU ranked matches screened per day</h2>
-        <Table head={['Day (UTC)', 'Screened', 'Divine+', 'Divine+ share', 'Immortal', 'No rank']}
+        <h2 className="text-lg font-semibold">Candidate matches ranked per day</h2>
+        <p className="text-xs text-muted">EU ranked All Pick matches whose OpenDota average rank is Legend or higher (every Divine+ match qualifies), ranked by STRATZ.</p>
+        <Table head={['Day (UTC)', 'Ranked', 'Divine+', 'Divine+ share', 'Immortal', 'No rank']}
           rows={days.map((d) => [d.day, d.total, d.divine ?? 0, d.total ? `${((100 * (d.divine ?? 0)) / d.total).toFixed(1)}%` : '—', d.immortal ?? 0, d.unranked ?? 0])} />
       </section>
+
+      {backfill && (
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">History backfill (since {backfill.fromVersion})</h2>
+          <div className="rounded-lg border border-line bg-panel p-4 text-sm">
+            <div className="h-2 overflow-hidden rounded-full bg-panel-2" role="progressbar" aria-valuenow={Math.round(backfillPct * 100)} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-accent" style={{ width: `${Math.round(backfillPct * 100)}%` }} />
+            </div>
+            <p className="mt-2 text-muted">
+              {backfill.done ? 'All history windows read' : `Read back to ${new Date(backfill.upper * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC (${Math.round(backfillPct * 100)}%)`}
+              {' · '}{backfill.found.toLocaleString('en')} candidates found, {backfill.queued.toLocaleString('en')} new · ranked and fetched with spare STRATZ budget after live games
+            </p>
+          </div>
+        </section>
+      )}
 
       <section className="space-y-2">
         <h2 className="text-lg font-semibold">Loops</h2>

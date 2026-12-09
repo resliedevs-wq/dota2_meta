@@ -1,5 +1,5 @@
 import {
-  abilities, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
+  abilities, aggCohortHero, aggCohortItem, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
   aggHeroStartSet, aggHeroTalent, aggLaneMatchup, items, patches, type Db,
 } from '@dm/db';
 import { isCoreItem } from '@dm/shared';
@@ -40,7 +40,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
       await run(sql`
         create temp table _p on commit drop as
         select g.grp, m.id as match_id, m.duration_s, m.is_parsed, (m.start_time at time zone 'UTC')::date as day,
-          mp.slot, mp.hero_id, mp.position, mp.is_radiant, mp.win, mp.lane_outcome,
+          mp.slot, mp.account_id, mp.hero_id, mp.position, mp.is_radiant, mp.win, mp.lane_outcome,
           mp.purchase_item_ids, mp.purchase_times, mp.skill_ability_ids,
           case mp.lane
             when 'MID_LANE' then 'mid'
@@ -55,7 +55,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
       await run(sql`create index on _p (match_id)`);
       await run(sql`analyze _p`);
 
-      for (const t of [aggGroupTotals, aggGroupDaily, aggHero, aggHeroDaily, aggHeroDuration, aggHeroItem, aggHeroStartSet, aggHeroSkillBuild, aggHeroAbilityPoints, aggHeroTalent, aggHeroPair, aggLaneMatchup]) {
+      for (const t of [aggCohortHero, aggCohortItem, aggGroupTotals, aggGroupDaily, aggHero, aggHeroDaily, aggHeroDuration, aggHeroItem, aggHeroStartSet, aggHeroSkillBuild, aggHeroAbilityPoints, aggHeroTalent, aggHeroPair, aggLaneMatchup]) {
         await tx.delete(t).where(eq(t.patch, patch));
       }
 
@@ -151,6 +151,30 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
           case when a.is_radiant = b.is_radiant then 'ally' else 'enemy' end,
           count(*), count(*) filter (where a.win)
         from _p a join _p b on b.match_id = a.match_id and b.grp = a.grp and b.slot <> a.slot
+        group by 1, 2, 3, 4, 5`);
+
+      // Big names vs the rest of Divine+ (parsed games only, so both cohorts have purchase data).
+      await run(sql`
+        create temp table _c on commit drop as
+        select case when b.account_id is null then 'divine_plus' else 'big_names' end as cohort, p.*
+        from _p p left join big_names b on b.account_id = p.account_id
+        where p.grp = 'divine_plus' and p.is_parsed`);
+
+      await run(sql`
+        insert into agg_cohort_hero (patch, cohort, hero_id, position, games, wins, players)
+        select ${patch}, cohort, hero_id, pos, count(*), count(*) filter (where win), count(distinct account_id)
+        from _c p ${POS} group by 1, 2, 3, 4`);
+
+      await run(sql`
+        insert into agg_cohort_item (patch, cohort, hero_id, position, item_id, games, median_time_s)
+        select ${patch}, cohort, hero_id, pos, item, count(*), percentile_disc(0.5) within group (order by t)
+        from (
+          select p.cohort, p.hero_id, pos, p.match_id, p.slot, u.item, min(u.t) as t
+          from _c p ${POS}
+          cross join lateral unnest(p.purchase_item_ids, p.purchase_times) as u(item, t)
+          where u.t > 0 and u.item = any(${intArray(coreIds)})
+          group by 1, 2, 3, 4, 5, 6
+        ) firsts
         group by 1, 2, 3, 4, 5`);
 
       await run(sql`

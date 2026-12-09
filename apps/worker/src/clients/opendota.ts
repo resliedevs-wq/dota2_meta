@@ -29,10 +29,10 @@ export class OpenDotaClient {
     return this.get<{ rank_tier?: number | null; leaderboard_rank?: number | null; profile?: { personaname?: string } }>(`/players/${accountId}`);
   }
 
-  async latestSeqNum(): Promise<number> {
-    const rows = await this.get<{ match_seq_num: number }[]>('/publicMatches');
-    const max = Math.max(...rows.map((r) => r.match_seq_num));
-    if (!Number.isFinite(max)) throw new Error('no public matches returned');
-    return max;
+  /** Read-only SQL over OpenDota's public tables (one call, however many rows). */
+  async explorer<T>(query: string): Promise<T[]> {
+    const res = await this.get<{ rows?: T[]; err?: string | null }>(`/explorer?sql=${encodeURIComponent(query)}`);
+    if (res.err) throw new Error(`opendota explorer: ${res.err}`);
+    return res.rows ?? [];
   }
 }

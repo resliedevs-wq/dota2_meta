@@ -1,63 +1,85 @@
-import type { matches, matchPicksBans, matchPlayers } from '@dm/db';
-import { ANONYMOUS_ACCOUNT_ID, type SteamMatch } from '../clients/steam.ts';
+import type { matchPicksBans, matchPlayers } from '@dm/db';
 
-type MatchRow = typeof matches.$inferInsert;
 type PlayerRow = typeof matchPlayers.$inferInsert;
 type PickBanRow = typeof matchPicksBans.$inferInsert;
 
 /** Steam/STRATZ player_slot: 0–4 Radiant, 128–132 Dire → our slot 0–9. */
 export const toSlot = (playerSlot: number) => (playerSlot >= 128 ? playerSlot - 128 + 5 : playerSlot);
 
-export function steamMatchToRows(m: SteamMatch, extra: { patchId: number | null; rankTier: number | null; divinePlus: boolean }) {
-  const match: MatchRow = {
-    id: m.match_id,
-    seqNum: m.match_seq_num,
-    startTime: new Date(m.start_time * 1000),
-    durationS: m.duration,
-    clusterId: m.cluster,
-    lobbyType: m.lobby_type,
-    gameMode: m.game_mode,
-    radiantWin: m.radiant_win,
-    patchId: extra.patchId,
-    rankTier: extra.rankTier,
-    divinePlus: extra.divinePlus,
-    hasLeaver: m.players.some((p) => (p.leaver_status ?? 0) > 1),
-  };
+/** STRATZ leaver enum in Valve's numeric order (anything above 1 = left the game). */
+const LEAVER_CODES = ['NONE', 'DISCONNECTED', 'DISCONNECTED_TOO_LONG', 'ABANDONED', 'AFK', 'NEVER_CONNECTED', 'NEVER_CONNECTED_TOO_LONG'];
+export const leaverCode = (s: string | null | undefined) => Math.max(0, LEAVER_CODES.indexOf(s ?? 'NONE'));
 
-  const players: PlayerRow[] = m.players.map((p) => {
-    const isRadiant = p.player_slot < 128;
-    const skills = [...(p.ability_upgrades ?? [])].sort((a, b) => a.level - b.level);
+/** The STRATZ match fields the pipeline stores (one GraphQL selection, 50 matches per call). */
+export const STRATZ_MATCH_FIELDS = `id parsedDateTime topLaneOutcome midLaneOutcome bottomLaneOutcome
+  pickBans { isPick heroId bannedHeroId isRadiant }
+  players { playerSlot heroId isRadiant isVictory steamAccountId steamAccount { isAnonymous seasonRank }
+    kills deaths assists numLastHits numDenies goldPerMinute experiencePerMinute networth level leaverStatus
+    item0Id item1Id item2Id item3Id item4Id item5Id backpack0Id backpack1Id backpack2Id neutral0Id variant
+    position lane abilities { abilityId time } stats { itemPurchases { itemId time } } }`;
+
+export interface StratzPlayer {
+  playerSlot: number; heroId: number; isRadiant: boolean; isVictory: boolean;
+  steamAccountId: number | null; steamAccount: { isAnonymous: boolean | null; seasonRank: number | null } | null;
+  kills: number; deaths: number; assists: number; numLastHits: number; numDenies: number;
+  goldPerMinute: number; experiencePerMinute: number; networth: number | null; level: number; leaverStatus: string | null;
+  item0Id: number | null; item1Id: number | null; item2Id: number | null; item3Id: number | null; item4Id: number | null; item5Id: number | null;
+  backpack0Id: number | null; backpack1Id: number | null; backpack2Id: number | null; neutral0Id: number | null; variant: number | null;
+  position: string | null; lane: LaneEnum | null;
+  abilities: { abilityId: number; time: number }[] | null;
+  stats: { itemPurchases: { itemId: number; time: number }[] | null } | null;
+}
+
+export interface StratzMatch {
+  id: number;
+  parsedDateTime: number | null;
+  topLaneOutcome: LaneOutcomeEnum | null; midLaneOutcome: LaneOutcomeEnum | null; bottomLaneOutcome: LaneOutcomeEnum | null;
+  pickBans: { isPick: boolean; heroId: number | null; bannedHeroId: number | null; isRadiant: boolean | null }[] | null;
+  players: StratzPlayer[] | null;
+}
+
+/**
+ * STRATZ match → our player and pick/ban rows. Position, lane result and timed purchases are only
+ * filled for parsed matches. Skill times are game-clock seconds (negative = before the horn).
+ */
+export function stratzMatchToRows(d: StratzMatch) {
+  const parsed = !!d.parsedDateTime;
+  const outcomes = { top: d.topLaneOutcome, mid: d.midLaneOutcome, bottom: d.bottomLaneOutcome };
+  const players: PlayerRow[] = (d.players ?? []).map((p) => {
+    const skills = [...(p.abilities ?? [])].filter((a) => a.abilityId > 0).sort((a, b) => a.time - b.time);
+    const purchases = parsed ? [...(p.stats?.itemPurchases ?? [])].sort((a, b) => a.time - b.time) : [];
     return {
-      matchId: m.match_id,
-      slot: toSlot(p.player_slot),
-      accountId: p.account_id && p.account_id !== ANONYMOUS_ACCOUNT_ID ? p.account_id : null,
-      heroId: p.hero_id,
-      facetId: p.hero_variant ?? null,
-      isRadiant,
-      win: isRadiant === m.radiant_win,
-      kills: p.kills,
-      deaths: p.deaths,
-      assists: p.assists,
-      lastHits: p.last_hits,
-      denies: p.denies,
-      gpm: p.gold_per_min,
-      xpm: p.xp_per_min,
-      netWorth: p.net_worth ?? null,
+      matchId: d.id,
+      slot: toSlot(p.playerSlot),
+      accountId: p.steamAccountId ?? null,
+      accountPublic: !!p.steamAccountId && p.steamAccount?.isAnonymous === false,
+      heroId: p.heroId,
+      facetId: p.variant ?? null,
+      isRadiant: p.isRadiant,
+      win: p.isVictory,
+      kills: p.kills, deaths: p.deaths, assists: p.assists,
+      lastHits: p.numLastHits, denies: p.numDenies,
+      gpm: p.goldPerMinute, xpm: p.experiencePerMinute,
+      netWorth: p.networth ?? null,
       level: p.level,
-      finalItems: [p.item_0, p.item_1, p.item_2, p.item_3, p.item_4, p.item_5],
-      backpack: [p.backpack_0 ?? 0, p.backpack_1 ?? 0, p.backpack_2 ?? 0],
-      neutralItem: p.item_neutral || null,
-      leaverStatus: p.leaver_status ?? 0,
-      skillAbilityIds: skills.map((s) => s.ability),
+      finalItems: [p.item0Id, p.item1Id, p.item2Id, p.item3Id, p.item4Id, p.item5Id].map((i) => i ?? 0),
+      backpack: [p.backpack0Id, p.backpack1Id, p.backpack2Id].map((i) => i ?? 0),
+      neutralItem: p.neutral0Id || null,
+      leaverStatus: leaverCode(p.leaverStatus),
+      position: parsed ? positionNumber(p.position) : null,
+      lane: parsed && p.lane && p.lane !== 'UNKNOWN' ? p.lane : null,
+      laneOutcome: parsed ? laneOutcomeFor(p.isRadiant, p.lane, outcomes) : null,
+      purchaseItemIds: purchases.length ? purchases.map((x) => x.itemId) : null,
+      purchaseTimes: purchases.length ? purchases.map((x) => x.time) : null,
+      skillAbilityIds: skills.map((s) => s.abilityId),
       skillTimes: skills.map((s) => s.time),
     };
   });
-
-  const picksBans: PickBanRow[] = (m.picks_bans ?? []).map((pb) => ({
-    matchId: m.match_id, order: pb.order, heroId: pb.hero_id, isPick: pb.is_pick, isRadiant: pb.team === 0,
-  }));
-
-  return { match, players, picksBans };
+  const picksBans: PickBanRow[] = (d.pickBans ?? []).flatMap((pb, order) => {
+    const heroId = pb.isPick ? pb.heroId : pb.bannedHeroId;
+    return heroId ? [{ matchId: d.id, order, heroId, isPick: pb.isPick, isRadiant: pb.isRadiant }] : [];
+  });
+  return { players, picksBans, parsed, hasLeaver: players.some((p) => (p.leaverStatus ?? 0) > 1) };
 }
 
 export type LaneOutcomeEnum = 'TIE' | 'RADIANT_VICTORY' | 'RADIANT_STOMP' | 'DIRE_VICTORY' | 'DIRE_STOMP';

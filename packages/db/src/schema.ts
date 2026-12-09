@@ -159,6 +159,8 @@ export const matchPlayers = pgTable('match_players', {
   matchId: bigint({ mode: 'number' }).notNull().references(() => matches.id, { onDelete: 'cascade' }),
   slot: smallint().notNull(), // 0–4 radiant, 5–9 dire
   accountId: bigint({ mode: 'number' }),
+  /** Steam showed this account id, i.e. the player's match data is public (STRATZ also fills in hidden ones). */
+  accountPublic: boolean().notNull().default(false),
   heroId: smallint().notNull(),
   facetId: smallint(),
   isRadiant: boolean().notNull(),
@@ -197,7 +199,8 @@ export const matchPicksBans = pgTable('match_picks_bans', {
   order: smallint().notNull(),
   heroId: smallint().notNull(),
   isPick: boolean().notNull(),
-  isRadiant: boolean().notNull(),
+  /** Null for ranked All Pick bans (team-less ban votes). */
+  isRadiant: boolean(),
 }, (t) => [primaryKey({ columns: [t.matchId, t.order] }), index().on(t.heroId)]);
 
 /**
@@ -207,11 +210,19 @@ export const matchPicksBans = pgTable('match_picks_bans', {
 export const pendingMatches = pgTable('pending_matches', {
   id: bigint({ mode: 'number' }).primaryKey(),
   endTime: ts().notNull(),
-  /** Raw Steam match object. */
+  /** OpenDota public_matches row (match_seq_num, start_time, duration, radiant_win, cluster, …). */
   payload: jsonb().notNull(),
   screenAttempts: smallint().notNull().default(0),
   nextScreenAt: ts().notNull(),
-}, (t) => [index().on(t.nextScreenAt)]);
+  /** Queued by the history backfill (screened only with spare STRATZ budget, after live matches). */
+  backfill: boolean().notNull().default(false),
+}, (t) => [index().on(t.nextScreenAt), index().on(t.backfill, t.nextScreenAt)]);
+
+/** Every candidate match id seen by discovery, so below-Divine matches aren't screened twice. */
+export const discoveredMatches = pgTable('discovered_matches', {
+  id: bigint({ mode: 'number' }).primaryKey(),
+  discoveredAt: ts().notNull().defaultNow(),
+}, (t) => [index().on(t.discoveredAt)]);
 
 /** Per-day counts of EU ranked matches by rank bucket (sample sizes and the Divine+ share). */
 export const dailyIngestStats = pgTable('daily_ingest_stats', {
@@ -222,10 +233,21 @@ export const dailyIngestStats = pgTable('daily_ingest_stats', {
 
 /* ───────────────────────────── Housekeeping ───────────────────────────── */
 
-/** Small key/value store for cursors (e.g. last Steam sequence number) and sync markers. */
+/** Small key/value store for cursors, loop health and sync markers. */
 export const syncState = pgTable('sync_state', {
   key: text().primaryKey(),
   value: jsonb().notNull(),
+  updatedAt: updatedAt(),
+});
+
+/** Players followed as "big names": verified pros (OpenDota) and the EU top of the leaderboard. */
+export const bigNames = pgTable('big_names', {
+  accountId: bigint({ mode: 'number' }).primaryKey(),
+  /** Pro name for verified pros; null for leaderboard players (never shown individually). */
+  name: text(),
+  team: text(),
+  source: text().notNull(), // pro | leaderboard
+  leaderboardRank: smallint(),
   updatedAt: updatedAt(),
 });
 
@@ -348,6 +370,31 @@ export const aggHeroDaily = pgTable('agg_hero_daily', {
   games: integer().notNull(),
   wins: integer().notNull(),
 }, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.day] })]);
+
+/**
+ * Big names vs everyone else in Divine+ (parsed matches): cohort = big_names | divine_plus
+ * (divine_plus here excludes the big names).
+ */
+export const aggCohortHero = pgTable('agg_cohort_hero', {
+  patch: text().notNull(),
+  cohort: text().notNull(),
+  heroId: smallint().notNull(),
+  position: smallint().notNull(),
+  games: integer().notNull(),
+  wins: integer().notNull(),
+  players: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.cohort, t.heroId, t.position] })]);
+
+/** First purchase of each core item after the horn, per cohort (any time slot). */
+export const aggCohortItem = pgTable('agg_cohort_item', {
+  patch: text().notNull(),
+  cohort: text().notNull(),
+  heroId: smallint().notNull(),
+  position: smallint().notNull(),
+  itemId: integer().notNull(),
+  games: integer().notNull(),
+  medianTimeS: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.cohort, t.heroId, t.position, t.itemId] })]);
 
 /** Generated guide per hero × position × rank group × patch. */
 export const guides = pgTable('guides', {
