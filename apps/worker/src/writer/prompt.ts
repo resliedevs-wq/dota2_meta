@@ -2,10 +2,18 @@ import type { GuideData, GuideItem, GuideWriteup } from '@dm/shared';
 import { createHash } from 'node:crypto';
 
 /** Bump when the prompt changes in a way that should rewrite every guide. */
-export const WRITER_VERSION = 3;
+export const WRITER_VERSION = 4;
 
-/** Roadmap and situational items must be finished items costing at least this much (no Wand/Bracer-style early buys). */
-export const MIN_FINISHED_COST = 1000;
+/** Situational items must cost at least this much (so early buys like Magic Wand or Bracer aren't "situational"). */
+export const SITUATIONAL_MIN_COST = 1000;
+
+/**
+ * Situational items must be finished: nothing is built from them, except these (internal names), which
+ * have an upgrade but are classic situational buys in their own right.
+ */
+export const SITUATIONAL_EXCEPTIONS = new Set([
+  'blink', 'ultimate_scepter', 'force_staff', 'cyclone', 'heavens_halberd', 'orchid', 'rod_of_atos', 'invis_sword', 'mekansm',
+]);
 
 export interface AbilityInfo { desc: string; behavior: string | null; dmgType: string | null; bkbPierce: string | null; cd: string | null; mana: string | null; values: string[] }
 export interface ItemInfo { effects: string[]; cd: number | null; mana: number | null; notes: string | null }
@@ -17,8 +25,8 @@ export interface WriterContext {
   abilityName: (id: number) => string;
   item: (id: number) => { name: string; cost: number | null; info: ItemInfo | null } | undefined;
   heroName: (id: number) => string;
-  /** Finished item worth a roadmap slot (see MIN_FINISHED_COST). */
-  isFinished: (id: number) => boolean;
+  /** May be recommended as situational (see isSituationalItem). */
+  isSituational: (id: number) => boolean;
   positionLabel: string;
   groupLabel: string;
   patchChanges: string[];
@@ -42,16 +50,13 @@ Base every recommendation on the match data given. The page already shows every 
 Items
 - Use item names exactly as written. Recommend only items that appear in the data's lists.
 - start: the most common set for this hero's main role; mention a swap in the note if useful.
-- early, mid, late and situational take FINISHED items only, from the roadmap lists (components, consumables and cheap early items such as Magic Wand or Bracer are already left out). A slot may have just 1 item if the data has nothing better.
-- early, mid, late: 2–3 core items each, in buy order. Core = popular AND robust (Δ not clearly negative, enough games). A high-Δ item with a small share is situational, not core.
+- early, mid, late: 2–3 core items each, in buy order, from the item lists (any item there, cheap ones like Magic Wand included). Core = popular AND robust (Δ not clearly negative, enough games). A high-Δ item with a small share is situational, not core.
 - Late shares are naturally low (many games end before 30 minutes and only the first purchase counts), so still pick the 2–3 best late items by share and Δ together.
-- situational: 2–4 items, each with a concrete trigger (enemy heroes or damage type, lane state, game state).
+- situational: 2–4 items ONLY from the SITUATIONAL CANDIDATES list, each with a concrete trigger (enemy heroes or damage type, lane state, game state). Gem of True Sight is a candidate when invisible or illusion heroes are a problem; use its held-at-end numbers, not purchases (supports usually buy it, cores often carry it).
 - why/when/note: the gameplay purpose in at most ~12 words.
 
 Skills
 - maxOrder: the basic abilities in the order they are maxed, consistent with the level 1–10 build and the level-12 averages.
-- route: ONE line, at most ~25 words, like "Max Rot first (level 4 at 7), then Meat Shield; one point in Meat Hook at 1; Dismember at 6/12/18".
-- early: at most ~25 words on early-level choices (value points, when to deviate, which alternative build and why).
 - talents: the picks are fixed (the most-picked option per tier, as listed). Return exactly those, one per listed tier, each with why ≤ 10 words.
 
 Combos
@@ -110,14 +115,17 @@ export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
 
   L.push('', 'STARTING ITEMS (complete sets bought before the horn)');
   for (const st of g.startingItems.slice(0, 3)) L.push(`- ${st.items.map((id) => ctx.item(id)?.name ?? id).join(', ')} — ${pct(st.share)} of games, win rate ${pct(st.winRate)}`);
-  L.push('', `ROADMAP ITEMS — finished items of ${MIN_FINISHED_COST}+ gold, first purchase after the horn. share = % of games; Δ = win-rate points vs the hero in games of similar length; t = median time; n = games`);
+  L.push('', `ITEMS — first purchase after the horn. share = % of games; Δ = win-rate points vs the hero in games of similar length; t = median time; n = games`);
   for (const [slot, label] of [['early', 'Early (0–15 min)'], ['mid', 'Mid (15–30 min)'], ['late', 'Late (30+ min)']] as const) {
-    const list = g.items[slot].filter((it) => ctx.isFinished(it.itemId));
-    L.push(`${label}:${list.length ? '' : ' (none)'}`);
-    for (const it of list) L.push(itemLine(it, ctx));
+    L.push(`${label}:`);
+    for (const it of g.items[slot]) L.push(itemLine(it, ctx));
   }
+  const candidates = [...new Set([...g.items.early, ...g.items.mid, ...g.items.late].map((i) => i.itemId))].filter((id) => ctx.isSituational(id));
+  L.push('', `SITUATIONAL CANDIDATES (finished items of ${SITUATIONAL_MIN_COST}+ gold from the lists above, plus Gem of True Sight): ${[...candidates.map((id) => ctx.item(id)?.name ?? id), 'Gem of True Sight'].join(', ')}`);
+  // Holding a gem at the end is biased toward wins (it drops when the carrier dies), so its win rate is not shown.
+  L.push(g.gem ? `Gem of True Sight held at game end: ${pct(g.gem.share)} of games (n ${g.gem.games})` : 'Gem of True Sight held at game end: no games');
 
-  const listed = [...new Set([...g.items.early, ...g.items.mid, ...g.items.late].map((i) => i.itemId))].filter((id) => ctx.isFinished(id));
+  const listed = [...new Set([...g.items.early, ...g.items.mid, ...g.items.late].map((i) => i.itemId))];
   const effects = listed.map((id) => ctx.item(id)).filter((it) => it?.info?.effects.some((e) => e.startsWith('active')));
   if (effects.length) {
     L.push('', 'ITEM ACTIVES (items in the lists above)');
@@ -162,17 +170,17 @@ export function writeupInputHash(g: GuideData, lowSample: boolean): string {
 }
 
 /**
- * A finished item worth a roadmap slot: not a recipe or consumable, at least MIN_FINISHED_COST gold, and
- * not a pure stat ingredient (an item other items are built from that has no active/passive of its own,
- * e.g. Ogre Axe, Ultimate Orb, Soul Booster, Kaya). Blink Dagger or Aghanim's Shard count.
+ * May this item be recommended as situational? Finished (no upgrade, or in SITUATIONAL_EXCEPTIONS) and at
+ * least SITUATIONAL_MIN_COST gold. Gem of True Sight always may (cheap, but the classic situational buy).
+ * Recipes, consumables, neutral and unpurchasable items never.
  */
-export function isFinishedItem(
-  it: { name: string; cost: number | null; qual: string | null; isRecipe: boolean; info: unknown },
+export function isSituationalItem(
+  it: { name: string; cost: number | null; qual: string | null; isRecipe: boolean; isNeutral: boolean },
   ingredients: Set<string>,
 ) {
-  if (it.isRecipe || it.qual === 'consumable' || (it.cost ?? 0) < MIN_FINISHED_COST) return false;
-  const hasEffect = ((it.info as ItemInfo | null)?.effects.length ?? 0) > 0;
-  return !ingredients.has(it.name) || hasEffect;
+  if (it.isRecipe || it.isNeutral || it.qual === 'consumable' || !it.cost) return false;
+  if (it.name === 'gem') return true;
+  return it.cost >= SITUATIONAL_MIN_COST && (!ingredients.has(it.name) || SITUATIONAL_EXCEPTIONS.has(it.name));
 }
 
 /** The most-picked option of each talent tier that has data (the guide follows the popular vote). */
@@ -188,12 +196,12 @@ export function popularTalents(g: GuideData) {
 }
 
 /**
- * Makes the written guide match the data: drops items the model named that aren't allowed (roadmap and
- * situational: finished items from the guide's lists; start: the starting sets), drops unknown abilities,
+ * Makes the written guide match the data: drops items the model named that aren't allowed (roadmap: the
+ * guide's item lists; situational: candidates per isSituationalItem; start: the starting sets), drops unknown abilities,
  * and replaces the talent picks with the popular ones (keeping the model's reason only when it wrote
  * about the same talent). Returns the cleaned writeup and what was dropped or corrected.
  */
-export function sanitizeWriteup(w: GuideWriteup, allowed: { start: Set<string>; roadmap: Set<string>; abilities: Set<string> }, talents: { level: number; name: string }[]) {
+export function sanitizeWriteup(w: GuideWriteup, allowed: { start: Set<string>; roadmap: Set<string>; situational: Set<string>; abilities: Set<string> }, talents: { level: number; name: string }[]) {
   const dropped: string[] = [];
   const keep = (set: Set<string>) => (name: string) => (set.has(name) ? true : (dropped.push(name), false));
   const road = keep(allowed.roadmap);
@@ -210,7 +218,7 @@ export function sanitizeWriteup(w: GuideWriteup, allowed: { start: Set<string>; 
       early: w.items.early.filter((i) => road(i.item)),
       mid: w.items.mid.filter((i) => road(i.item)),
       late: w.items.late.filter((i) => road(i.item)),
-      situational: w.items.situational.filter((i) => road(i.item)),
+      situational: w.items.situational.filter((i) => keep(allowed.situational)(i.item)),
     },
     skills: { ...w.skills, maxOrder: w.skills.maxOrder.filter(keep(allowed.abilities)), talents: fixedTalents },
   };

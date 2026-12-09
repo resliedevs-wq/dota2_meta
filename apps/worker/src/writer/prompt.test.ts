@@ -1,6 +1,6 @@
 import type { GuideData, GuideWriteup } from '@dm/shared';
 import { describe, expect, it } from 'vitest';
-import { buildUserPrompt, isFinishedItem, popularTalents, sanitizeWriteup, writeupInputHash, type WriterContext } from './prompt.ts';
+import { buildUserPrompt, isSituationalItem, popularTalents, sanitizeWriteup, writeupInputHash, type WriterContext } from './prompt.ts';
 
 const item = (itemId: number, share: number) => ({ itemId, games: 100, share, winRate: 0.5, winRateDelta: 0.02, medianTimeS: 600 });
 const guide: GuideData = {
@@ -21,7 +21,7 @@ const ctx: WriterContext = {
   abilities: [{ id: 11, name: 'Rot', info: { desc: 'Deals %damage% damage around Pudge.', behavior: 'No Target', dmgType: 'Magical', bkbPierce: null, cd: null, mana: null, values: [] } }],
   abilityName: (id) => names[id] ?? '?', heroName: (id) => names[id] ?? '?',
   item: (id) => (names[id] ? { name: names[id]!, cost: 100, info: id === 3 ? { effects: ['active Blink: Teleport.'], cd: 15, mana: null, notes: null } : null } : undefined),
-  isFinished: (id) => id !== 2,
+  isSituational: (id) => id === 3,
   positionLabel: 'All positions', groupLabel: 'Divine+', patchChanges: ['7.42 Dismember: damage reduced'], lowSample: false,
   upgrades: ["Aghanim's Scepter (upgrades Rot): more radius."], positionMix: ['soft support 55%'],
 };
@@ -51,17 +51,23 @@ describe('popular talents', () => {
   it('lists the fixed pick in the prompt', () => expect(buildUserPrompt(guide, ctx)).toContain('level 10: PICK +5 Armor (67% picked'));
 });
 
-describe('isFinishedItem', () => {
-  const ing = new Set(['ogre_axe', 'blink', 'kaya']);
-  const mk = (name: string, cost: number, effects: string[] = [], extra = {}) => ({ name, cost, qual: 'rare', isRecipe: false, info: { effects }, ...extra });
-  it('keeps real items, drops cheap buys, recipes, consumables and pure stat ingredients', () => {
-    expect(isFinishedItem(mk('black_king_bar', 4050), ing)).toBe(true);
-    expect(isFinishedItem(mk('blink', 2250, ['active Blink: …']), ing)).toBe(true); // ingredient, but has an active
-    expect(isFinishedItem(mk('magic_wand', 460, ['active …']), ing)).toBe(false);
-    expect(isFinishedItem(mk('ogre_axe', 1000), ing)).toBe(false);
-    expect(isFinishedItem(mk('kaya', 2000), ing)).toBe(false);
-    expect(isFinishedItem(mk('recipe_x', 1500, [], { isRecipe: true }), ing)).toBe(false);
-    expect(isFinishedItem(mk('cheese', 1500, [], { qual: 'consumable' }), ing)).toBe(false);
+describe('isSituationalItem', () => {
+  const ing = new Set(['ogre_axe', 'blink', 'kaya', 'force_staff', 'pavise', 'phase_boots']);
+  const mk = (name: string, cost = 2000, extra = {}) => ({ name, cost, qual: 'rare', isRecipe: false, isNeutral: false, ...extra });
+  it('allows finished items of 1000+ gold, the listed exceptions, and Gem', () => {
+    expect(isSituationalItem(mk('black_king_bar', 4050), ing)).toBe(true);
+    expect(isSituationalItem(mk('blink', 2250), ing)).toBe(true);
+    expect(isSituationalItem(mk('force_staff', 2200), ing)).toBe(true);
+    expect(isSituationalItem(mk('gem', 900), ing)).toBe(true);
+  });
+  it('rejects cheap buys, intermediates, Pavise, recipes, consumables and neutrals', () => {
+    expect(isSituationalItem(mk('magic_wand', 460), ing)).toBe(false);
+    expect(isSituationalItem(mk('kaya'), ing)).toBe(false);
+    expect(isSituationalItem(mk('pavise', 1250), ing)).toBe(false);
+    expect(isSituationalItem(mk('phase_boots', 1450), ing)).toBe(false);
+    expect(isSituationalItem(mk('recipe_x', 1500, { isRecipe: true }), ing)).toBe(false);
+    expect(isSituationalItem(mk('dust', 80, { qual: 'consumable' }), ing)).toBe(false);
+    expect(isSituationalItem(mk('trinket', 0, { isNeutral: true }), ing)).toBe(false);
   });
 });
 
@@ -70,10 +76,10 @@ describe('sanitizeWriteup', () => {
     const w: GuideWriteup = {
       summary: 's',
       items: { start: { items: ['Iron Branch', 'Tango'], note: '' }, early: [{ item: 'Tranquil Boots', why: 'a' }, { item: 'Iron Branch', why: '' }], mid: [{ item: 'Divine Rapier', why: '' }], late: [], situational: [] },
-      skills: { maxOrder: ['Rot', 'Fireball'], route: '', early: '', talents: [{ level: 10, pick: '+10% Rot Slow', why: 'slow' }, { level: 15, pick: '+x', why: 'y' }] },
+      skills: { maxOrder: ['Rot', 'Fireball'], talents: [{ level: 10, pick: '+10% Rot Slow', why: 'slow' }, { level: 15, pick: '+x', why: 'y' }] },
       combos: { basic: null, advanced: null },
     };
-    const out = sanitizeWriteup(w, { start: new Set(['Iron Branch']), roadmap: new Set(['Tranquil Boots']), abilities: new Set(['Rot']) }, [{ level: 10, name: '+5 Armor' }]);
+    const out = sanitizeWriteup(w, { start: new Set(['Iron Branch']), roadmap: new Set(['Tranquil Boots']), situational: new Set(['Blink Dagger']), abilities: new Set(['Rot']) }, [{ level: 10, name: '+5 Armor' }]);
     expect(out.writeup.items.start.items).toEqual(['Iron Branch']);
     expect(out.writeup.items.early.map((i) => i.item)).toEqual(['Tranquil Boots']);
     expect(out.writeup.items.mid).toEqual([]);

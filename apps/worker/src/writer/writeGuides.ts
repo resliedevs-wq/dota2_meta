@@ -3,7 +3,7 @@ import { type GuideData, type GuideWriteup, RANK_GROUPS, WRITEUP_JSON_SCHEMA } f
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { LlmClient } from '../clients/llm.ts';
 import { getState, setState } from '../lib/state.ts';
-import { buildUserPrompt, isFinishedItem, popularTalents, sanitizeWriteup, SYSTEM_PROMPT, writeupInputHash, type AbilityInfo, type ItemInfo, type WriterContext } from './prompt.ts';
+import { buildUserPrompt, isSituationalItem, popularTalents, sanitizeWriteup, SYSTEM_PROMPT, writeupInputHash, type AbilityInfo, type ItemInfo, type WriterContext } from './prompt.ts';
 
 const PER_RUN = Number(process.env.WRITEUP_PER_RUN) || 20;
 const DAILY_LIMIT = Number(process.env.WRITEUP_DAILY_LIMIT) || 300;
@@ -27,7 +27,8 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
   const today = new Date().toISOString().slice(0, 10);
   let st = (await getState<WriterState>(db, 'writer')) ?? { day: today, count: 0, promptTokens: 0, completionTokens: 0, failures: 0 };
   if (st.day !== today) st = { day: today, count: 0, promptTokens: 0, completionTokens: 0, failures: 0 };
-  const budget = Math.min(PER_RUN, DAILY_LIMIT - st.count);
+  // A forced run (a pilot limited by WRITEUP_ONLY) ignores the daily cap.
+  const budget = process.env.WRITEUP_FORCE === '1' ? PER_RUN : Math.min(PER_RUN, DAILY_LIMIT - st.count);
   if (budget <= 0) return { written: 0, reason: 'daily limit' };
 
   const [guideRows, existing] = await Promise.all([
@@ -84,7 +85,7 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
     db.select().from(heroes),
     db.select({ heroId: heroAbilities.heroId, kind: heroAbilities.kind, sort: heroAbilities.sort, id: abilities.id, name: abilities.name, dname: abilities.dname, info: abilities.info })
       .from(heroAbilities).innerJoin(abilities, eq(abilities.id, heroAbilities.abilityId)).where(inArray(heroAbilities.heroId, heroIds)),
-    db.select({ id: items.id, dname: items.dname, name: items.name, cost: items.cost, qual: items.qual, isRecipe: items.isRecipe, components: items.components, info: items.info }).from(items),
+    db.select({ id: items.id, dname: items.dname, name: items.name, cost: items.cost, qual: items.qual, isRecipe: items.isRecipe, isNeutral: items.isNeutral, components: items.components, info: items.info }).from(items),
     db.select({ heroId: patchChanges.heroId, entityType: patchChanges.entityType, entityId: patchChanges.entityId, note: patchChanges.note, version: patches.version })
       .from(patchChanges).innerJoin(patches, eq(patches.id, patchChanges.patchId))
       .where(and(eq(patches.majorVersion, patch), inArray(patchChanges.heroId, heroIds)))
@@ -95,7 +96,8 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
   const abilityName = new Map(abilRows.map((a) => [a.id, a.dname ?? a.name]));
   const itemById = new Map(itemRows.map((i) => [i.id, { name: i.dname ?? i.name, cost: i.cost, info: i.info as ItemInfo | null }]));
   const ingredients = new Set(itemRows.flatMap((i) => i.components ?? []));
-  const finished = new Set(itemRows.filter((i) => isFinishedItem(i, ingredients)).map((i) => i.id));
+  const situational = new Set(itemRows.filter((i) => isSituationalItem(i, ingredients)).map((i) => i.id));
+  const gemName = itemRows.find((i) => i.name === 'gem')?.dname ?? 'Gem of True Sight';
 
   return {
     forGuide(g: GuideData, lowSample: boolean) {
@@ -107,12 +109,12 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
         `${c.version}${c.entityType === 'ability' && c.entityId ? ` ${abilityName.get(c.entityId) ?? ''}` : c.entityType === 'talent' ? ' talents' : ''}: ${c.note}`);
       const nameOf = (id: number) => itemById.get(id)?.name;
       const names = (ids: number[]) => new Set(ids.map(nameOf).filter((n): n is string => !!n));
-      const ctx: WriterContext & { allowed: { start: Set<string>; roadmap: Set<string>; abilities: Set<string> } } = {
+      const ctx: WriterContext & { allowed: { start: Set<string>; roadmap: Set<string>; situational: Set<string>; abilities: Set<string> } } = {
         hero: { name: h.localizedName, roles: h.roles, primaryAttr: h.primaryAttr, attackType: h.attackType },
         abilities: own.map((a) => ({ id: a.id, name: a.dname!, info: a.info as AbilityInfo | null })),
         abilityName: (id) => abilityName.get(id) ?? `ability ${id}`,
         item: (id) => itemById.get(id),
-        isFinished: (id) => finished.has(id),
+        isSituational: (id) => situational.has(id),
         heroName: (id) => heroById.get(id)?.localizedName ?? `hero ${id}`,
         positionLabel: POSITION_LABELS[g.position] ?? 'Unknown role',
         groupLabel: RANK_GROUPS.find((r) => r.id === g.grp)?.label ?? g.grp,
@@ -125,7 +127,8 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
           .map((o) => `${POSITION_LABELS[o.position]!.toLowerCase()} ${Math.round(o.pickRate * 100)}%`),
         allowed: {
           start: names(g.startingItems.flatMap((s) => s.items)),
-          roadmap: names(listed.filter((id) => finished.has(id))),
+          roadmap: names(listed),
+          situational: new Set([...names(listed.filter((id) => situational.has(id))), gemName]),
           abilities: new Set(own.map((a) => a.dname!)),
         },
       };

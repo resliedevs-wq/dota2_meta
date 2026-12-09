@@ -42,6 +42,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         select g.grp, m.id as match_id, m.duration_s, m.is_parsed, (m.start_time at time zone 'UTC')::date as day,
           mp.slot, mp.account_id, mp.hero_id, mp.position, mp.is_radiant, mp.win, mp.lane_outcome,
           mp.purchase_item_ids, mp.purchase_times, mp.skill_ability_ids,
+          mp.final_items || coalesce(mp.backpack, '{}') as end_items,
           case mp.lane
             when 'MID_LANE' then 'mid'
             when 'SAFE_LANE' then case when mp.is_radiant then 'bot' else 'top' end
@@ -108,6 +109,15 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
           group by 1, 2, 3, 4, 5, 6, 7
         ) firsts
         group by 1, 2, 3, 4, 5, 6 having count(*) >= 3`);
+
+      // Gem of True Sight is often picked up rather than bought (it drops on death), so also count who
+      // ended the game holding it: slot 'held' (all games; median_time_s unused).
+      const gemId = itemRows.find((i) => i.name === 'gem')?.id;
+      if (gemId) await run(sql`
+        insert into agg_hero_item (patch, grp, hero_id, position, slot, item_id, games, wins, median_time_s)
+        select ${patch}, grp, hero_id, pos, 'held', ${gemId}, count(*), count(*) filter (where win), 0
+        from _p p ${POS} where ${gemId} = any(p.end_items)
+        group by 1, 2, 3, 4`);
 
       await run(sql`
         insert into agg_hero_start_set (patch, grp, hero_id, position, items, games, wins)

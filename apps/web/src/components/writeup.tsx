@@ -114,8 +114,6 @@ export function Writeup(p: WriteupProps) {
               ))}
             </div>
           )}
-          <p className="text-sm">{w.skills.route}</p>
-          {w.skills.early && <p className="text-sm text-muted">{w.skills.early}</p>}
           {w.skills.talents.length > 0 && (
             <ul className="space-y-1.5">
               {w.skills.talents.toSorted((a, b) => a.level - b.level).map((t) => (

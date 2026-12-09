@@ -16,10 +16,9 @@ export interface GuideWriteup {
   skills: {
     /** Basic abilities in the order they are maxed. */
     maxOrder: string[];
-    /** One line, e.g. "Max Meat Hook, one point in Rot at 2, Dismember at 6/12/18". */
-    route: string;
-    /** Early-level details worth knowing (value points, when to skip). */
-    early: string;
+    /** Older writeups only (no longer written or shown). */
+    route?: string;
+    early?: string;
     talents: { level: number; pick: string; why: string }[];
   };
   /** null when the hero has no combo worth teaching (e.g. mostly passive heroes). */
@@ -41,7 +40,7 @@ export const WRITEUP_JSON_SCHEMA = obj({
     situational: { type: 'array', items: obj({ item: str, when: str }) },
   }),
   skills: obj({
-    maxOrder: strs, route: str, early: str,
+    maxOrder: strs,
     talents: { type: 'array', items: obj({ level: { type: 'integer' }, pick: str, why: str }) },
   }),
   combos: obj({ basic: { anyOf: [combo, { type: 'null' }] }, advanced: { anyOf: [combo, { type: 'null' }] } }),

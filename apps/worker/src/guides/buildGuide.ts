@@ -18,6 +18,8 @@ export interface GuideInput {
   groupMatches: number;
   durations: { bucket: number; games: number; wins: number }[];
   items: { slot: Slot; itemId: number; games: number; wins: number; medianTimeS: number }[];
+  /** Games in which the player ended holding a Gem of True Sight. */
+  gemHeld?: { games: number; wins: number } | null;
   startSets: { items: number[]; games: number; wins: number }[];
   builds: { build: number[]; games: number; wins: number }[];
   abilityPoints: { abilityId: number; avgPointsAt12: number }[];
@@ -58,6 +60,7 @@ export function buildGuide(input: GuideInput): GuideData {
       .toSorted((a, b) => b.games - a.games).slice(0, 2)
       .map((s) => ({ items: s.items, games: s.games, share: rate(s.games, input.hero.parsedGames), winRate: rate(s.wins, s.games) })),
     items: pickItems(input, heroWr),
+    gem: input.gemHeld ? { games: input.gemHeld.games, share: rate(input.gemHeld.games, input.hero.games), winRate: rate(input.gemHeld.wins, input.gemHeld.games) } : null,
     skills: {
       top: topBuilds(input)[0] ?? null,
       alternatives: topBuilds(input).slice(1, 3),

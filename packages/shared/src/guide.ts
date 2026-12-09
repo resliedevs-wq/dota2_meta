@@ -33,6 +33,8 @@ export interface GuideData {
   banRate: number | null;
   startingItems: GuideStartSet[];
   items: { early: GuideItem[]; mid: GuideItem[]; late: GuideItem[] };
+  /** Games where the player ended holding a Gem of True Sight (bought or picked up); null when none. */
+  gem?: { games: number; share: number; winRate: number } | null;
   skills: {
     top: GuideSkillBuild | null;
     alternatives: GuideSkillBuild[];
