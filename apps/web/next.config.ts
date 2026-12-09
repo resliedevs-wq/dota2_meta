@@ -1,0 +1,16 @@
+import type { NextConfig } from 'next';
+import path from 'node:path';
+
+const config: NextConfig = {
+  transpilePackages: ['@dm/db', '@dm/shared'],
+  output: 'standalone',
+  // Monorepo: trace files from the repo root so workspace packages end up in the standalone build.
+  outputFileTracingRoot: path.join(import.meta.dirname, '../..'),
+  images: { unoptimized: true },
+  async headers() {
+    // Private site for friends: keep it out of search engines.
+    return [{ source: '/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }];
+  },
+};
+
+export default config;

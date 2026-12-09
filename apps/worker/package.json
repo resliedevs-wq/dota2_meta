@@ -1,0 +1,17 @@
+{
+  "name": "@dm/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "start": "tsx src/index.ts",
+    "job": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@dm/db": "workspace:*",
+    "@dm/shared": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "pg-boss": "12.41.0",
+    "tsx": "4.23.15"
+  }
+}

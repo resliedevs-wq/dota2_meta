@@ -1,0 +1,40 @@
+# Local dev: `docker compose up -d db`  ·  Full stack on the VPS: `docker compose --profile app up -d --build`
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dota
+      POSTGRES_PASSWORD: dota
+      POSTGRES_DB: dota_meta
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dota -d dota_meta"]
+      interval: 5s
+      retries: 10
+
+  worker:
+    profiles: [app]
+    build: { context: ., dockerfile: apps/worker/Dockerfile }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://dota:dota@db:5432/dota_meta
+      STEAM_API_KEY_FILE: /run/secrets/steam_api_key
+      STRATZ_TOKEN_FILE: /run/secrets/stratz_token
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+    volumes: ["./secrets:/run/secrets:ro"]
+
+  web:
+    profiles: [app]
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://dota:dota@db:5432/dota_meta
+      SITE_PASSWORD: ${SITE_PASSWORD:-}
+    ports: ["127.0.0.1:3000:3000"]
+
+volumes:
+  pgdata:
