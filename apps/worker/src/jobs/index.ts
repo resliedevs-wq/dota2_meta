@@ -4,7 +4,9 @@ import { buildGuides } from '../guides/buildGuides.ts';
 import { aggregate } from './aggregate.ts';
 import { leaderboardSync } from './leaderboardSync.ts';
 import { patchWatch } from './patchWatch.ts';
+import { prune } from './prune.ts';
 import { syncConstants } from './syncConstants.ts';
+import { watchdog } from './watchdog.ts';
 
 export interface JobContext {
   trigger: (name: string) => Promise<void>;
@@ -32,13 +34,15 @@ export const jobs: JobDef[] = [
   { name: 'sync-constants', cron: '0 */6 * * *', run: (db) => syncConstants(db) },
   { name: 'leaderboard-sync', cron: '*/30 * * * *', run: (db, ctx) => leaderboardSync(db, ctx.services.opendota) },
   {
-    // Hourly: rebuild aggregates for the current patch, then regenerate its guides.
+    // Every 15 minutes: rebuild aggregates for the current patch, then regenerate its guides.
     name: 'aggregate',
-    cron: '10 * * * *',
+    cron: '*/15 * * * *',
     run: async (db) => {
       const built = await aggregate(db);
       for (const patch of built) await buildGuides(db, patch);
       return built;
     },
   },
+  { name: 'watchdog', cron: '*/10 * * * *', run: (db) => watchdog(db) },
+  { name: 'prune', cron: '40 3 * * *', run: (db) => prune(db) },
 ];

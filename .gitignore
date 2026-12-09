@@ -7,3 +7,4 @@ dist/
 !.env.example
 secrets/
 next-env.d.ts
+backups/

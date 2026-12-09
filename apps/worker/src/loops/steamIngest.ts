@@ -8,7 +8,8 @@ import type { LoopResult } from './runner.ts';
 
 const CURSOR_KEY = 'steam:seq';
 /** Wait this long after a match ends before asking STRATZ about it. */
-const FIRST_SCREEN_DELAY_MS = 10 * 60_000;
+/** STRATZ often has no rank yet 10 min after the game (≈45% needed a retry), so wait a bit longer. */
+const FIRST_SCREEN_DELAY_MS = 20 * 60_000;
 
 export function isWanted(m: SteamMatch, euClusters: Set<number>): boolean {
   return m.lobby_type === RANKED_LOBBY_TYPE

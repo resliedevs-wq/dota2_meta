@@ -27,8 +27,13 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
   const coreIds = itemRows.filter(isCoreItem).map((i) => i.id);
   const talentIds = (await db.select({ id: abilities.id }).from(abilities).where(eq(abilities.isTalent, true))).map((a) => a.id);
 
+  const built: string[] = [];
   for (const patch of list) {
     const started = Date.now();
+    // A patch whose raw matches were pruned keeps its last aggregates instead of being wiped.
+    const [has] = await db.execute<{ ok: boolean }>(sql`
+      select exists (select 1 from matches m join patches pa on pa.id = m.patch_id where pa.major_version = ${patch}) as ok`);
+    if (!has?.ok) { console.log(`[aggregate] ${patch}: no raw matches, keeping existing aggregates`); continue; }
     await db.transaction(async (tx) => {
       const run = (q: SQL) => tx.execute(q);
 
@@ -160,8 +165,9 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         group by 1, 2, 3, 4, 5`);
     });
     console.log(`[aggregate] ${patch} rebuilt in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    built.push(patch);
   }
-  return list;
+  return built;
 }
 
 async function patchesNeedingRebuild(db: Db): Promise<string[]> {

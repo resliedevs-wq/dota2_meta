@@ -47,10 +47,21 @@ export default async function StatusPage() {
   const steam = state.get('steam:seq') as { lastEndTime?: string } | undefined;
   const od = state.get('opendota:usage') as { day?: string; used?: number } | undefined;
   const m = m24[0]!;
+  const watch = state.get('watchdog') as { messages?: string[]; checkedAt?: string } | undefined;
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Data collection status</h1>
+
+      {watch?.messages?.length ? (
+        <section role="alert" className="rounded-lg border border-nerf/60 bg-nerf/10 p-4 text-sm">
+          <div className="font-semibold">⚠ Watchdog: collection problem</div>
+          <ul className="mt-1 list-disc pl-5">{watch.messages.map((t) => <li key={t}>{t}</li>)}</ul>
+          <div className="mt-1 text-xs text-muted">Checked {ago(watch.checkedAt)}</div>
+        </section>
+      ) : watch?.checkedAt ? (
+        <p className="text-sm text-muted">✓ Watchdog: no problems (checked {ago(watch.checkedAt)})</p>
+      ) : null}
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Tile label="Steam feed position" value={ago(steam?.lastEndTime)} hint="End time of the newest match read" />

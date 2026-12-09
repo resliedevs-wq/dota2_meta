@@ -1,8 +1,8 @@
 import { patchChanges, patches, type Db } from '@dm/db';
 import { createHash } from 'node:crypto';
 import { desc, eq, inArray, isNull, like, not, or } from 'drizzle-orm';
-import { config } from '../config.ts';
 import { fetchJson } from '../lib/http.ts';
+import { notify } from '../lib/notify.ts';
 import { flattenPatchNotes, majorVersion, PARSER_VERSION, type RawPatchNotes } from '../lib/patchNotes.ts';
 
 const FEED = 'https://www.dota2.com/datafeed';
@@ -62,20 +62,11 @@ export async function patchWatch(db: Db): Promise<{ newPatches: string[]; notesU
     await new Promise((r) => setTimeout(r, 250)); // be polite to dota2.com on the first backfill
   }
 
-  if (newPatches.length && !isFirstRun) await notify(newPatches);
+  if (newPatches.length && !isFirstRun) await notifyNewPatches(newPatches);
   console.log('[patch-watch]', JSON.stringify({ firstRun: isFirstRun, newPatches: isFirstRun ? newPatches.length : newPatches, notesUpdated: notesUpdated.length }));
   return { newPatches: isFirstRun ? [] : newPatches, notesUpdated };
 }
 
-async function notify(versions: string[]) {
-  const text = `New Dota 2 patch: ${versions.join(', ')} — https://www.dota2.com/patches/${versions[0]}`;
-  console.log(`[patch-watch] ${text}`);
-  if (!config.discordWebhookUrl) return;
-  try {
-    await fetch(config.discordWebhookUrl, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: text }),
-    });
-  } catch (err) {
-    console.warn('[patch-watch] discord notify failed:', (err as Error).message);
-  }
+async function notifyNewPatches(versions: string[]) {
+  await notify('patch-watch', `New Dota 2 patch: ${versions.join(', ')} — https://www.dota2.com/patches/${versions[0]}`);
 }

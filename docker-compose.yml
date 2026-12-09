@@ -1,8 +1,13 @@
 # Local dev: `docker compose up -d db`  ·  Full stack on the VPS: `docker compose --profile app up -d --build`
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
 services:
   db:
     image: postgres:17
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: dota
       POSTGRES_PASSWORD: dota
@@ -18,6 +23,7 @@ services:
     profiles: [app]
     build: { context: ., dockerfile: apps/worker/Dockerfile }
     restart: unless-stopped
+    logging: *logging
     depends_on: { db: { condition: service_healthy } }
     environment:
       DATABASE_URL: postgres://dota:dota@db:5432/dota_meta
@@ -26,18 +32,43 @@ services:
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
       OPENDOTA_DAILY_BUDGET: ${OPENDOTA_DAILY_BUDGET:-2500}
       STEAM_START_SEQ: ${STEAM_START_SEQ:-}
+      RAW_KEEP_PATCHES: ${RAW_KEEP_PATCHES:-2}
     volumes: ["./secrets:/run/secrets:ro"]
 
   web:
     profiles: [app]
     build: { context: ., dockerfile: apps/web/Dockerfile }
     restart: unless-stopped
+    logging: *logging
     depends_on: { db: { condition: service_healthy } }
     environment:
       DATABASE_URL: postgres://dota:dota@db:5432/dota_meta
       SITE_PASSWORD: ${SITE_PASSWORD:-}
     # WEB_BIND=<tailscale ip> publishes the site to your tailnet only (default: this machine only)
     ports: ["${WEB_BIND:-127.0.0.1}:3000:3000"]
+    healthcheck:
+      # Any answer below 500 means the server is up (401 = password prompt; 503 = SITE_PASSWORD missing).
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  backup:
+    profiles: [app]
+    image: postgres:17
+    restart: unless-stopped
+    logging: *logging
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      PGHOST: db
+      PGUSER: dota
+      PGPASSWORD: dota
+      PGDATABASE: dota_meta
+      BACKUP_AT: ${BACKUP_AT:-03:20}
+      KEEP_DAILY: ${KEEP_DAILY:-7}
+      KEEP_WEEKLY: ${KEEP_WEEKLY:-4}
+    volumes: ["./ops/backup.sh:/backup.sh:ro", "./backups:/backups"]
+    entrypoint: ["bash", "/backup.sh"]
 
 volumes:
   pgdata:

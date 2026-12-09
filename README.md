@@ -5,10 +5,10 @@
 A private website for EU high-rank Dota 2 meta: hero guides (items in 4 time slots, skill builds,
 facets, best/worst teammates and opponents), laning data and official patch tracking.
 
-**Status:** Phases 1–5 done: database, game-data sync, patch monitor, website shell, the
-match-collection pipeline, hourly aggregation + guide generation, the hero table and hero
-guide pages, and charts (tier-list scatter, matchup heatmap, per-hero win/pick-rate trends with
-patch markers). Next: production hardening (backups, raw-data retention) and LLM-written summaries.
+**Status:** Phases 1–6 done: database, game-data sync, patch monitor, website shell, the
+match-collection pipeline, aggregation + guide generation every 15 minutes, the hero table and hero
+guide pages, charts (tier-list scatter, matchup heatmap, per-hero trends with patch markers), and
+operations (nightly backups, raw-data retention, a stall watchdog). Next: LLM-written summaries.
 
 ## How match data flows
 
@@ -27,7 +27,7 @@ The `/status` page shows how far behind each step is.
 
 ## Guides
 
-Every hour the `aggregate` job rebuilds summary tables for the current patch (letter patches merged)
+Every 15 minutes the `aggregate` job rebuilds summary tables for the current patch (letter patches merged)
 and both rank groups, then writes one guide per hero × position × rank group to `guides`:
 
 - **Items** in four slots: starting sets (before 0:00), then the first purchase of each core item in
@@ -105,6 +105,18 @@ The web app listens on `127.0.0.1:3000` by default. To share it on your Tailscal
 set `WEB_BIND=<this machine's tailscale IP>` in `.env` (or keep 127.0.0.1 and use `tailscale serve`).
 
 The containers run as uid 1000, so the key files need `chown 1000:1000 secrets/*` (keep them `chmod 600`).
+
+### Operations
+
+| What | How |
+|---|---|
+| Backups | The `backup` service runs `pg_dump` nightly at 03:20 UTC into `./backups/` (git-ignored) and keeps 7 daily + 4 weekly (Sunday) dumps. `docker compose run --rm backup now` takes one immediately. **Copy `./backups/` off the machine** (rclone, rsync, …) — a dead disk takes both. |
+| Restore | `ops/restore.sh backups/dota_meta-YYYY-MM-DD.dump` (stops worker and web, replaces all data, starts them again). |
+| Retention | The daily `prune` job (03:40 UTC) deletes per-match rows of all but the newest `RAW_KEEP_PATCHES` gameplay patches (default 2). Aggregates, guides and trends of older patches stay. Players not seen in an Immortal match for 90 days are forgotten. Raw data grows roughly 4–5 GB per month at full volume. |
+| Alerts | The `watchdog` job (every 10 min) reports a loop that hasn't completed for 20 min, or a Steam feed more than 3 h behind, once when it starts and once when it recovers. It logs these, and posts them to Discord when `DISCORD_WEBHOOK_URL` is set (as are new patches). |
+| Logs | `docker compose logs -f worker`; each container keeps at most 5 × 10 MB of logs. |
+| Update | `git pull && docker compose --profile app up -d --build` (the worker applies migrations on start). |
+| Pipeline health | The `/status` page. |
 
 ## Checks
 
