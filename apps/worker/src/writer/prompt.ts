@@ -2,7 +2,10 @@ import type { GuideData, GuideItem, GuideWriteup } from '@dm/shared';
 import { createHash } from 'node:crypto';
 
 /** Bump when the prompt changes in a way that should rewrite every guide. */
-export const WRITER_VERSION = 2;
+export const WRITER_VERSION = 3;
+
+/** Roadmap and situational items must be finished items costing at least this much (no Wand/Bracer-style early buys). */
+export const MIN_FINISHED_COST = 1000;
 
 export interface AbilityInfo { desc: string; behavior: string | null; dmgType: string | null; bkbPierce: string | null; cd: string | null; mana: string | null; values: string[] }
 export interface ItemInfo { effects: string[]; cd: number | null; mana: number | null; notes: string | null }
@@ -14,6 +17,8 @@ export interface WriterContext {
   abilityName: (id: number) => string;
   item: (id: number) => { name: string; cost: number | null; info: ItemInfo | null } | undefined;
   heroName: (id: number) => string;
+  /** Finished item worth a roadmap slot (see MIN_FINISHED_COST). */
+  isFinished: (id: number) => boolean;
   positionLabel: string;
   groupLabel: string;
   patchChanges: string[];
@@ -37,6 +42,7 @@ Base every recommendation on the match data given. The page already shows every 
 Items
 - Use item names exactly as written. Recommend only items that appear in the data's lists.
 - start: the most common set for this hero's main role; mention a swap in the note if useful.
+- early, mid, late and situational take FINISHED items only, from the roadmap lists (components, consumables and cheap early items such as Magic Wand or Bracer are already left out). A slot may have just 1 item if the data has nothing better.
 - early, mid, late: 2–3 core items each, in buy order. Core = popular AND robust (Δ not clearly negative, enough games). A high-Δ item with a small share is situational, not core.
 - Late shares are naturally low (many games end before 30 minutes and only the first purchase counts), so still pick the 2–3 best late items by share and Δ together.
 - situational: 2–4 items, each with a concrete trigger (enemy heroes or damage type, lane state, game state).
@@ -46,12 +52,13 @@ Skills
 - maxOrder: the basic abilities in the order they are maxed, consistent with the level 1–10 build and the level-12 averages.
 - route: ONE line, at most ~25 words, like "Max Rot first (level 4 at 7), then Meat Shield; one point in Meat Hook at 1; Dismember at 6/12/18".
 - early: at most ~25 words on early-level choices (value points, when to deviate, which alternative build and why).
-- talents: one pick per tier that has data (skip tiers with almost no games), balancing pick rate and win rate; why ≤ 10 words.
+- talents: the picks are fixed (the most-picked option per tier, as listed). Return exactly those, one per listed tier, each with why ≤ 10 words.
 
 Combos
+- A combo is a sequence whose ORDER creates extra value: one step sets up, enables or amplifies the next (a disable that lands the follow-up, a positioning step that makes an area spell hit several heroes, an item that enables a cast). Casting spells one after another, or "shield, then attack", is not a combo. Many heroes (supports, passive or single-target heroes) have no real basic or advanced combo: return null for that part.
 - Each step is 1–4 words naming one ability or item action (e.g. "Blink Dagger in", "Meat Hook", "Rot on").
-- basic: the reliable 2–4 step sequence with the hero's own abilities (at most one roadmap item).
-- advanced: a higher-skill sequence using roadmap item actives, Aghanim's upgrades or an ability interaction; null when the hero has none worth teaching.
+- basic: the reliable 2–4 step sequence with the hero's own abilities (at most one roadmap item); null if the hero has no real combo (e.g. mostly passive or single-target heroes).
+- advanced: a higher-skill sequence using roadmap item actives, Aghanim's upgrades or an ability interaction; null when there is none worth teaching. Never invent a combo to fill the field: null is better than filler.
 
 Summary: 2–3 sentences: the role, power spikes, how the hero wins fights and games this patch. No filler, no talk about the data.
 Roles: name them (carry, mid, offlane, soft support, hard support); never use position numbers.
@@ -91,20 +98,26 @@ export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
     }
   }
   if (s.maxOrder.length) L.push(`Average points at hero level 12: ${s.maxOrder.map((m) => `${ctx.abilityName(m.abilityId)} ${m.avgPointsAt12.toFixed(1)}`).join(', ')}`);
-  if (s.talents.length) {
-    L.push('TALENTS (pick rate, win rate, games)');
-    for (const t of s.talents) L.push(`- level ${[10, 15, 20, 25][t.tier - 1] ?? t.tier}: ${t.options.map((o) => `${ctx.abilityName(o.abilityId)} ${pct(o.pickRate)} (${pct(o.winRate)}, n ${o.games})`).join(' | ')}`);
+  const picks = popularTalents(g);
+  if (picks.length) {
+    L.push('TALENTS — fixed picks (most picked per tier); the other option is shown for context');
+    for (const t of picks) {
+      const other = g.skills.talents.find((x) => x.tier === t.tier)?.options.find((o) => o.abilityId !== t.abilityId);
+      L.push(`- level ${t.level}: PICK ${ctx.abilityName(t.abilityId)} (${pct(t.pickRate)} picked, win rate ${pct(t.winRate)})` +
+        (other ? ` | other: ${ctx.abilityName(other.abilityId)} (${pct(other.pickRate)}, win rate ${pct(other.winRate)})` : ''));
+    }
   }
 
   L.push('', 'STARTING ITEMS (complete sets bought before the horn)');
   for (const st of g.startingItems.slice(0, 3)) L.push(`- ${st.items.map((id) => ctx.item(id)?.name ?? id).join(', ')} — ${pct(st.share)} of games, win rate ${pct(st.winRate)}`);
-  L.push('', 'ITEMS — first purchase after the horn. share = % of games; Δ = win-rate points vs the hero in games of similar length; t = median time; n = games');
+  L.push('', `ROADMAP ITEMS — finished items of ${MIN_FINISHED_COST}+ gold, first purchase after the horn. share = % of games; Δ = win-rate points vs the hero in games of similar length; t = median time; n = games`);
   for (const [slot, label] of [['early', 'Early (0–15 min)'], ['mid', 'Mid (15–30 min)'], ['late', 'Late (30+ min)']] as const) {
-    L.push(`${label}:`);
-    for (const it of g.items[slot]) L.push(itemLine(it, ctx));
+    const list = g.items[slot].filter((it) => ctx.isFinished(it.itemId));
+    L.push(`${label}:${list.length ? '' : ' (none)'}`);
+    for (const it of list) L.push(itemLine(it, ctx));
   }
 
-  const listed = [...new Set([...g.items.early, ...g.items.mid, ...g.items.late].map((i) => i.itemId))];
+  const listed = [...new Set([...g.items.early, ...g.items.mid, ...g.items.late].map((i) => i.itemId))].filter((id) => ctx.isFinished(id));
   const effects = listed.map((id) => ctx.item(id)).filter((it) => it?.info?.effects.some((e) => e.startsWith('active')));
   if (effects.length) {
     L.push('', 'ITEM ACTIVES (items in the lists above)');
@@ -143,28 +156,63 @@ export function writeupInputHash(g: GuideData, lowSample: boolean): string {
     items: (['early', 'mid', 'late'] as const).map((s) => g.items[s].slice(0, 5).map((i) => i.itemId)),
     build: g.skills.top?.build ?? [],
     max: g.skills.maxOrder.map((m) => m.abilityId),
-    talents: g.skills.talents.map((t) => t.options.toSorted((a, b) => b.pickRate - a.pickRate)[0]?.abilityId ?? 0),
+    talents: popularTalents(g).map((t) => t.abilityId),
   };
   return createHash('sha1').update(JSON.stringify(key)).digest('hex').slice(0, 16);
 }
 
 /**
- * Drops anything the model named that isn't in the data (items outside the guide's lists, unknown
- * abilities), so the page never shows invented items. Returns the cleaned writeup and what was dropped.
+ * A finished item worth a roadmap slot: not a recipe or consumable, at least MIN_FINISHED_COST gold, and
+ * not a pure stat ingredient (an item other items are built from that has no active/passive of its own,
+ * e.g. Ogre Axe, Ultimate Orb, Soul Booster, Kaya). Blink Dagger or Aghanim's Shard count.
  */
-export function sanitizeWriteup(w: GuideWriteup, knownItems: Set<string>, knownAbilities: Set<string>) {
+export function isFinishedItem(
+  it: { name: string; cost: number | null; qual: string | null; isRecipe: boolean; info: unknown },
+  ingredients: Set<string>,
+) {
+  if (it.isRecipe || it.qual === 'consumable' || (it.cost ?? 0) < MIN_FINISHED_COST) return false;
+  const hasEffect = ((it.info as ItemInfo | null)?.effects.length ?? 0) > 0;
+  return !ingredients.has(it.name) || hasEffect;
+}
+
+/** The most-picked option of each talent tier that has data (the guide follows the popular vote). */
+export function popularTalents(g: GuideData) {
+  return g.skills.talents
+    .map((t) => {
+      const games = t.options.reduce((n, o) => n + o.games, 0);
+      const top = t.options.toSorted((a, b) => b.pickRate - a.pickRate || b.games - a.games)[0];
+      return top && games >= 10 ? { tier: t.tier, level: [10, 15, 20, 25][t.tier - 1] ?? t.tier, ...top } : null;
+    })
+    .filter((t): t is NonNullable<typeof t> => !!t)
+    .toSorted((a, b) => a.level - b.level);
+}
+
+/**
+ * Makes the written guide match the data: drops items the model named that aren't allowed (roadmap and
+ * situational: finished items from the guide's lists; start: the starting sets), drops unknown abilities,
+ * and replaces the talent picks with the popular ones (keeping the model's reason only when it wrote
+ * about the same talent). Returns the cleaned writeup and what was dropped or corrected.
+ */
+export function sanitizeWriteup(w: GuideWriteup, allowed: { start: Set<string>; roadmap: Set<string>; abilities: Set<string> }, talents: { level: number; name: string }[]) {
   const dropped: string[] = [];
-  const keepItem = (name: string) => (knownItems.has(name) ? true : (dropped.push(name), false));
+  const keep = (set: Set<string>) => (name: string) => (set.has(name) ? true : (dropped.push(name), false));
+  const road = keep(allowed.roadmap);
+  const byLevel = new Map(w.skills.talents.map((t) => [t.level, t]));
+  const fixedTalents = talents.map(({ level, name }) => {
+    const wrote = byLevel.get(level);
+    if (wrote && wrote.pick !== name) dropped.push(`talent ${level}: ${wrote.pick} → ${name}`);
+    return { level, pick: name, why: wrote?.pick === name ? wrote.why : '' };
+  });
   const out: GuideWriteup = {
     ...w,
     items: {
-      start: { ...w.items.start, items: w.items.start.items.filter(keepItem) },
-      early: w.items.early.filter((i) => keepItem(i.item)),
-      mid: w.items.mid.filter((i) => keepItem(i.item)),
-      late: w.items.late.filter((i) => keepItem(i.item)),
-      situational: w.items.situational.filter((i) => keepItem(i.item)),
+      start: { ...w.items.start, items: w.items.start.items.filter(keep(allowed.start)) },
+      early: w.items.early.filter((i) => road(i.item)),
+      mid: w.items.mid.filter((i) => road(i.item)),
+      late: w.items.late.filter((i) => road(i.item)),
+      situational: w.items.situational.filter((i) => road(i.item)),
     },
-    skills: { ...w.skills, maxOrder: w.skills.maxOrder.filter((a) => (knownAbilities.has(a) ? true : (dropped.push(a), false))) },
+    skills: { ...w.skills, maxOrder: w.skills.maxOrder.filter(keep(allowed.abilities)), talents: fixedTalents },
   };
   return { writeup: out, dropped };
 }

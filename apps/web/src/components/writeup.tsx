@@ -121,17 +121,19 @@ export function Writeup(p: WriteupProps) {
               {w.skills.talents.toSorted((a, b) => a.level - b.level).map((t) => (
                 <li key={t.level} className="flex items-baseline gap-2 text-sm">
                   <span className="grid size-7 shrink-0 place-items-center rounded-full border border-line bg-bg text-xs font-semibold">{t.level}</span>
-                  <span className="leading-6"><span className="font-medium"><TalentText text={t.pick} abilities={p.own} /></span> <span className="text-xs text-muted">· {t.why}</span></span>
+                  <span className="leading-6"><span className="font-medium"><TalentText text={t.pick} abilities={p.own} /></span> {t.why && <span className="text-xs text-muted">· {t.why}</span>}</span>
                 </li>
               ))}
             </ul>
           )}
         </div>
-        <div className="space-y-3">
-          <h3 className="font-semibold">Combos</h3>
-          <Combo title="Basic" c={w.combos.basic} p={p} />
-          {w.combos.advanced && <Combo title="Advanced" c={w.combos.advanced} p={p} />}
-        </div>
+        {(w.combos.basic || w.combos.advanced) && (
+          <div className="space-y-3">
+            <h3 className="font-semibold">Combos</h3>
+            {w.combos.basic && <Combo title="Basic" c={w.combos.basic} p={p} />}
+            {w.combos.advanced && <Combo title="Advanced" c={w.combos.advanced} p={p} />}
+          </div>
+        )}
       </div>
     </section>
   );

@@ -3,7 +3,7 @@ import { type GuideData, type GuideWriteup, RANK_GROUPS, WRITEUP_JSON_SCHEMA } f
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { LlmClient } from '../clients/llm.ts';
 import { getState, setState } from '../lib/state.ts';
-import { buildUserPrompt, sanitizeWriteup, SYSTEM_PROMPT, writeupInputHash, type AbilityInfo, type ItemInfo, type WriterContext } from './prompt.ts';
+import { buildUserPrompt, isFinishedItem, popularTalents, sanitizeWriteup, SYSTEM_PROMPT, writeupInputHash, type AbilityInfo, type ItemInfo, type WriterContext } from './prompt.ts';
 
 const PER_RUN = Number(process.env.WRITEUP_PER_RUN) || 20;
 const DAILY_LIMIT = Number(process.env.WRITEUP_DAILY_LIMIT) || 300;
@@ -41,7 +41,8 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
   const todo = guideRows
     .filter((g) => !only || only.some(([h, p]) => h === g.heroId && (p === undefined || p === g.position)))
     .map((g) => ({ g, hash: writeupInputHash(g.data as GuideData, g.lowSample), prev: have.get(`${g.grp}|${g.heroId}|${g.position}`) }))
-    .filter(({ hash, prev }) => !prev || (prev.inputHash !== hash && now - prev.createdAt.getTime() > MIN_AGE_MS))
+    // WRITEUP_FORCE=1 (with WRITEUP_ONLY) rewrites unconditionally, e.g. to pilot a prompt change.
+    .filter(({ hash, prev }) => !prev || process.env.WRITEUP_FORCE === '1' || (prev.inputHash !== hash && now - prev.createdAt.getTime() > MIN_AGE_MS))
     .sort((a, b) => Number(!!a.prev) - Number(!!b.prev) || b.g.sampleSize - a.g.sampleSize)
     .slice(0, budget);
   if (!todo.length) return { written: 0, pending: 0 };
@@ -56,7 +57,7 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
       const wctx = ctx.forGuide(g, t.g.lowSample);
       try {
         const { data, usage } = await llm.json<GuideWriteup>(SYSTEM_PROMPT, buildUserPrompt(g, wctx), 'guide_writeup', WRITEUP_JSON_SCHEMA);
-        const clean = sanitizeWriteup(data, wctx.knownItems, wctx.knownAbilities);
+        const clean = sanitizeWriteup(data, wctx.allowed, popularTalents(g).map((t) => ({ level: t.level, name: wctx.abilityName(t.abilityId) })));
         if (clean.dropped.length) dropped.push(`${wctx.hero.name}/${g.position}: ${clean.dropped.join(', ')}`);
         const row = { patch, grp: t.g.grp, heroId: t.g.heroId, position: t.g.position, model: llm.model, inputHash: t.hash, sampleSize: t.g.sampleSize, writeup: clean.writeup, createdAt: new Date() };
         await db.insert(guideWriteups).values(row).onConflictDoUpdate({
@@ -83,7 +84,7 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
     db.select().from(heroes),
     db.select({ heroId: heroAbilities.heroId, kind: heroAbilities.kind, sort: heroAbilities.sort, id: abilities.id, name: abilities.name, dname: abilities.dname, info: abilities.info })
       .from(heroAbilities).innerJoin(abilities, eq(abilities.id, heroAbilities.abilityId)).where(inArray(heroAbilities.heroId, heroIds)),
-    db.select({ id: items.id, dname: items.dname, name: items.name, cost: items.cost, info: items.info }).from(items),
+    db.select({ id: items.id, dname: items.dname, name: items.name, cost: items.cost, qual: items.qual, isRecipe: items.isRecipe, components: items.components, info: items.info }).from(items),
     db.select({ heroId: patchChanges.heroId, entityType: patchChanges.entityType, entityId: patchChanges.entityId, note: patchChanges.note, version: patches.version })
       .from(patchChanges).innerJoin(patches, eq(patches.id, patchChanges.patchId))
       .where(and(eq(patches.majorVersion, patch), inArray(patchChanges.heroId, heroIds)))
@@ -93,20 +94,25 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
   const heroById = new Map(heroRows.map((h) => [h.id, h]));
   const abilityName = new Map(abilRows.map((a) => [a.id, a.dname ?? a.name]));
   const itemById = new Map(itemRows.map((i) => [i.id, { name: i.dname ?? i.name, cost: i.cost, info: i.info as ItemInfo | null }]));
+  const ingredients = new Set(itemRows.flatMap((i) => i.components ?? []));
+  const finished = new Set(itemRows.filter((i) => isFinishedItem(i, ingredients)).map((i) => i.id));
 
   return {
     forGuide(g: GuideData, lowSample: boolean) {
       const h = heroById.get(g.heroId)!;
       const own = abilRows.filter((a) => a.heroId === g.heroId && a.kind === 'ability' && a.dname && !a.name.startsWith('generic_hidden'))
         .sort((a, b) => a.sort - b.sort);
-      const listed = [...g.startingItems.flatMap((s) => s.items), ...[...g.items.early, ...g.items.mid, ...g.items.late].map((i) => i.itemId)];
+      const listed = [...g.items.early, ...g.items.mid, ...g.items.late].map((i) => i.itemId);
       const changes = changeRows.filter((c) => c.heroId === g.heroId).map((c) =>
         `${c.version}${c.entityType === 'ability' && c.entityId ? ` ${abilityName.get(c.entityId) ?? ''}` : c.entityType === 'talent' ? ' talents' : ''}: ${c.note}`);
-      const ctx: WriterContext & { knownItems: Set<string>; knownAbilities: Set<string> } = {
+      const nameOf = (id: number) => itemById.get(id)?.name;
+      const names = (ids: number[]) => new Set(ids.map(nameOf).filter((n): n is string => !!n));
+      const ctx: WriterContext & { allowed: { start: Set<string>; roadmap: Set<string>; abilities: Set<string> } } = {
         hero: { name: h.localizedName, roles: h.roles, primaryAttr: h.primaryAttr, attackType: h.attackType },
         abilities: own.map((a) => ({ id: a.id, name: a.dname!, info: a.info as AbilityInfo | null })),
         abilityName: (id) => abilityName.get(id) ?? `ability ${id}`,
         item: (id) => itemById.get(id),
+        isFinished: (id) => finished.has(id),
         heroName: (id) => heroById.get(id)?.localizedName ?? `hero ${id}`,
         positionLabel: POSITION_LABELS[g.position] ?? 'Unknown role',
         groupLabel: RANK_GROUPS.find((r) => r.id === g.grp)?.label ?? g.grp,
@@ -117,8 +123,11 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
           .filter((o) => o.grp === g.grp && o.heroId === g.heroId && o.position > 0)
           .map((o) => o.data as GuideData).toSorted((a, b) => b.pickRate - a.pickRate)
           .map((o) => `${POSITION_LABELS[o.position]!.toLowerCase()} ${Math.round(o.pickRate * 100)}%`),
-        knownItems: new Set(listed.map((id) => itemById.get(id)?.name).filter((n): n is string => !!n)),
-        knownAbilities: new Set(own.map((a) => a.dname!)),
+        allowed: {
+          start: names(g.startingItems.flatMap((s) => s.items)),
+          roadmap: names(listed.filter((id) => finished.has(id))),
+          abilities: new Set(own.map((a) => a.dname!)),
+        },
       };
       return ctx;
     },

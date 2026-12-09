@@ -22,7 +22,8 @@ export interface GuideWriteup {
     early: string;
     talents: { level: number; pick: string; why: string }[];
   };
-  combos: { basic: WriteupCombo; advanced: WriteupCombo | null };
+  /** null when the hero has no combo worth teaching (e.g. mostly passive heroes). */
+  combos: { basic: WriteupCombo | null; advanced: WriteupCombo | null };
 }
 
 const str = { type: 'string' } as const;
@@ -43,5 +44,5 @@ export const WRITEUP_JSON_SCHEMA = obj({
     maxOrder: strs, route: str, early: str,
     talents: { type: 'array', items: obj({ level: { type: 'integer' }, pick: str, why: str }) },
   }),
-  combos: obj({ basic: combo, advanced: { anyOf: [combo, { type: 'null' }] } }),
+  combos: obj({ basic: { anyOf: [combo, { type: 'null' }] }, advanced: { anyOf: [combo, { type: 'null' }] } }),
 });

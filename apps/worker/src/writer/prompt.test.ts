@@ -1,6 +1,6 @@
 import type { GuideData, GuideWriteup } from '@dm/shared';
 import { describe, expect, it } from 'vitest';
-import { buildUserPrompt, sanitizeWriteup, writeupInputHash, type WriterContext } from './prompt.ts';
+import { buildUserPrompt, isFinishedItem, popularTalents, sanitizeWriteup, writeupInputHash, type WriterContext } from './prompt.ts';
 
 const item = (itemId: number, share: number) => ({ itemId, games: 100, share, winRate: 0.5, winRateDelta: 0.02, medianTimeS: 600 });
 const guide: GuideData = {
@@ -21,6 +21,7 @@ const ctx: WriterContext = {
   abilities: [{ id: 11, name: 'Rot', info: { desc: 'Deals %damage% damage around Pudge.', behavior: 'No Target', dmgType: 'Magical', bkbPierce: null, cd: null, mana: null, values: [] } }],
   abilityName: (id) => names[id] ?? '?', heroName: (id) => names[id] ?? '?',
   item: (id) => (names[id] ? { name: names[id]!, cost: 100, info: id === 3 ? { effects: ['active Blink: Teleport.'], cd: 15, mana: null, notes: null } : null } : undefined),
+  isFinished: (id) => id !== 2,
   positionLabel: 'All positions', groupLabel: 'Divine+', patchChanges: ['7.42 Dismember: damage reduced'], lowSample: false,
   upgrades: ["Aghanim's Scepter (upgrades Rot): more radius."], positionMix: ['soft support 55%'],
 };
@@ -28,7 +29,7 @@ const ctx: WriterContext = {
 describe('buildUserPrompt', () => {
   const text = buildUserPrompt(guide, ctx);
   it('names abilities, items, talents and pairs instead of ids', () => {
-    for (const s of ['1 Meat Hook, 2 Rot', 'Tranquil Boots — 60% of games', '+5 Armor 67%', 'Witch Doctor (+8.0)', 'Blink Dagger (CD 15s): active Blink', 'Positions played: soft support 55%', "Aghanim's Scepter (upgrades Rot)"]) {
+    for (const s of ['1 Meat Hook, 2 Rot', 'Tranquil Boots — 60% of games', 'Witch Doctor (+8.0)', 'Blink Dagger (CD 15s): active Blink', 'Positions played: soft support 55%', "Aghanim's Scepter (upgrades Rot)"]) {
       expect(text).toContain(s);
     }
   });
@@ -43,18 +44,41 @@ describe('writeupInputHash', () => {
   });
 });
 
+describe('popular talents', () => {
+  it('takes the most-picked option, not the higher win rate', () => {
+    expect(popularTalents(guide).map((t) => [t.level, t.abilityId])).toEqual([[10, 90]]);
+  });
+  it('lists the fixed pick in the prompt', () => expect(buildUserPrompt(guide, ctx)).toContain('level 10: PICK +5 Armor (67% picked'));
+});
+
+describe('isFinishedItem', () => {
+  const ing = new Set(['ogre_axe', 'blink', 'kaya']);
+  const mk = (name: string, cost: number, effects: string[] = [], extra = {}) => ({ name, cost, qual: 'rare', isRecipe: false, info: { effects }, ...extra });
+  it('keeps real items, drops cheap buys, recipes, consumables and pure stat ingredients', () => {
+    expect(isFinishedItem(mk('black_king_bar', 4050), ing)).toBe(true);
+    expect(isFinishedItem(mk('blink', 2250, ['active Blink: …']), ing)).toBe(true); // ingredient, but has an active
+    expect(isFinishedItem(mk('magic_wand', 460, ['active …']), ing)).toBe(false);
+    expect(isFinishedItem(mk('ogre_axe', 1000), ing)).toBe(false);
+    expect(isFinishedItem(mk('kaya', 2000), ing)).toBe(false);
+    expect(isFinishedItem(mk('recipe_x', 1500, [], { isRecipe: true }), ing)).toBe(false);
+    expect(isFinishedItem(mk('cheese', 1500, [], { qual: 'consumable' }), ing)).toBe(false);
+  });
+});
+
 describe('sanitizeWriteup', () => {
-  it('drops items and abilities that are not in the data', () => {
+  it('drops disallowed items and abilities, and enforces the popular talents', () => {
     const w: GuideWriteup = {
       summary: 's',
-      items: { start: { items: ['Iron Branch', 'Tango'], note: '' }, early: [{ item: 'Tranquil Boots', why: '' }], mid: [{ item: 'Divine Rapier', why: '' }], late: [], situational: [] },
-      skills: { maxOrder: ['Rot', 'Fireball'], route: '', early: '', talents: [] },
-      combos: { basic: { steps: ['Meat Hook'], note: '' }, advanced: null },
+      items: { start: { items: ['Iron Branch', 'Tango'], note: '' }, early: [{ item: 'Tranquil Boots', why: 'a' }, { item: 'Iron Branch', why: '' }], mid: [{ item: 'Divine Rapier', why: '' }], late: [], situational: [] },
+      skills: { maxOrder: ['Rot', 'Fireball'], route: '', early: '', talents: [{ level: 10, pick: '+10% Rot Slow', why: 'slow' }, { level: 15, pick: '+x', why: 'y' }] },
+      combos: { basic: null, advanced: null },
     };
-    const out = sanitizeWriteup(w, new Set(['Iron Branch', 'Tranquil Boots']), new Set(['Rot']));
+    const out = sanitizeWriteup(w, { start: new Set(['Iron Branch']), roadmap: new Set(['Tranquil Boots']), abilities: new Set(['Rot']) }, [{ level: 10, name: '+5 Armor' }]);
     expect(out.writeup.items.start.items).toEqual(['Iron Branch']);
+    expect(out.writeup.items.early.map((i) => i.item)).toEqual(['Tranquil Boots']);
     expect(out.writeup.items.mid).toEqual([]);
     expect(out.writeup.skills.maxOrder).toEqual(['Rot']);
-    expect(out.dropped).toEqual(['Tango', 'Divine Rapier', 'Fireball']);
+    expect(out.writeup.skills.talents).toEqual([{ level: 10, pick: '+5 Armor', why: '' }]);
+    expect(out.dropped.toSorted()).toEqual(['Divine Rapier', 'Fireball', 'Iron Branch', 'Tango', 'talent 10: +10% Rot Slow → +5 Armor']);
   });
 });
