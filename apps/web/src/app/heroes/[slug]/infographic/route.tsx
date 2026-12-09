@@ -58,7 +58,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
 
   const role = positionLabel(pos);
   const el = (
-    <div style={{ width: W, display: 'flex', flexDirection: 'column', gap: 24, padding: 40, background: C.bg, color: C.text, fontFamily: 'Inter', fontSize: 15 }}>
+    <div style={{ width: W, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 24, padding: 40, background: C.bg, color: C.text, fontFamily: 'Inter', fontSize: 15 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
         {hero.img && <img src={cdn(hero.img)} width={176} height={99} style={{ borderRadius: 8 }} />}
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1, gap: 6 }}>
@@ -92,7 +92,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
             <Label>Situational</Label>
             <div style={{ display: 'flex', flexWrap: 'wrap', rowGap: 12 }}>
               {w.items.situational.map((i) => (
-                <div key={i.item} style={{ display: 'flex', width: '50%', paddingRight: 24 }}>
+                <div key={i.item} style={{ display: 'flex', width: '50%', boxSizing: 'border-box', paddingRight: 24 }}>
                   <ItemStep it={items.get(i.item)} name={i.item} why={i.when} />
                 </div>
               ))}
@@ -118,7 +118,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
               const icon = iconIn(t.pick, false);
               return (
                 <div key={t.level} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ display: 'flex', width: 30, height: 30, borderRadius: 15, border: `1px solid ${C.line}`, background: C.bg, alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 600 }}>{String(t.level)}</div>
+                  <div style={{ display: 'flex', boxSizing: 'border-box', width: 30, height: 30, borderRadius: 15, border: `1px solid ${C.line}`, background: C.bg, alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 600 }}>{String(t.level)}</div>
                   {icon && <AbilityIcon a={icon} size={22} />}
                   <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
                     <span style={{ fontWeight: 600 }}>{t.pick}</span>
@@ -230,6 +230,13 @@ function ItemStep({ it, name, why }: { it?: Icon; name: string; why: string }) {
   );
 }
 
+/** → is not in the Latin subset of the bundled font, so it is drawn. */
+const Arrow = () => (
+  <svg width={14} height={14} viewBox="0 0 14 14" fill="none" stroke={C.muted} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+    <path d="M2 7h10M8 3l4 4-4 4" />
+  </svg>
+);
+
 function Combo({ title, c, iconIn }: { title: string; c: WriteupCombo; iconIn: (s: string) => Icon | null }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -239,7 +246,7 @@ function Combo({ title, c, iconIn }: { title: string; c: WriteupCombo; iconIn: (
           const icon = iconIn(step);
           return (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {i > 0 && <span style={{ color: C.muted }}>→</span>}
+              {i > 0 && <Arrow />}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px 4px 4px', borderRadius: 6, background: C.panel2, fontSize: 14 }}>
                 {icon && <AbilityIcon a={icon} size={24} />}
                 <span>{step}</span>
@@ -258,7 +265,7 @@ function Ability({ a, info }: { a: Icon & { name: string }; info: AbilityInfo })
   const meta = [info.behavior, info.dmgType && `${info.dmgType} damage`, pierce && `Pierces BKB: ${pierce}`].filter(Boolean).join(' · ');
   const nums = [info.cd && `Cooldown ${info.cd}`, info.mana && info.mana !== '0' && `Mana ${info.mana}`].filter(Boolean).join(' · ');
   return (
-    <div style={{ display: 'flex', width: '50%', paddingRight: 28, gap: 14, alignItems: 'flex-start' }}>
+    <div style={{ display: 'flex', width: '50%', boxSizing: 'border-box', paddingRight: 28, gap: 14, alignItems: 'flex-start' }}>
       <AbilityIcon a={a} size={56} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
         <span style={{ fontSize: 17, fontWeight: 700 }}>{a.dname}</span>
