@@ -52,6 +52,14 @@ and both rank groups, then writes one guide per hero × position × rank group t
 Positions get their own guide when ≥10% of the hero's games are played there. Guides below 200
 games (50 in Top 1000) are flagged as small samples.
 
+## OpenDota quota
+
+Discovery uses OpenDota's free tier (3,000 calls/day per IP, resets 00:00 UTC). Normal use is ~150–950
+calls/day: live discovery first, then the history backfill, then leaderboard lookups
+(`OPENDOTA_DAILY_BUDGET`, 800). Optional paid overflow: put a key in `secrets/opendota_key` and the
+worker adds it only after the free quota is spent, up to `OPENDOTA_PAID_DAILY_MAX` (2,000 ≈ $0.20) paid
+calls per day; leaderboard lookups never use it. Delete the file and restart the worker to turn it off.
+
 ## Written guides
 
 The `write-guides` job (at :20 and :50) sends each guide's data — abilities and item effects from

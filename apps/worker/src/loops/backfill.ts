@@ -53,8 +53,8 @@ export function createBackfill(db: Db, od: OpenDotaClient) {
     const state = await getState<BackfillState>(db, BACKFILL_KEY);
     if (!state || state.done) return { sleepMs: 10 * 60_000 };
     if (od.exhausted) return { sleepMs: msUntilQuotaReset(), counts: { waitOpenDota: 1 } };
-    // OpenDota calls kept back for live discovery until the quota resets.
-    if (od.remainingDay <= discoveryReserve()) return { sleepMs: 30 * 60_000, counts: { waitOpenDota: 1 } };
+    // Free calls are kept back for live discovery until the reset; with a paid key the backfill carries on.
+    if (od.remainingDay <= discoveryReserve() && !od.paidAvailable) return { sleepMs: 30 * 60_000, counts: { waitOpenDota: 1 } };
     const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(pendingMatches).where(eq(pendingMatches.backfill, true));
     if (n >= MAX_PENDING) return { sleepMs: 2 * 60_000, counts: { waitScreen: 1 } };
 

@@ -16,6 +16,8 @@ const R = 5.5; // 11px markers
 const RX = R * 1.25; // marker extent incl. diamond/triangle tips
 const HIT = 24; // hover radius in px
 const LABEL_SIZE = 10.5;
+/** Tooltip max width (Tailwind max-w-64). */
+const TIP_W = 256;
 
 /** Win rate × pick rate scatter: one dot per hero, each named where its label fits. */
 export function TierScatter({ points, query, pickLabel }: { points: TierPoint[]; query: string; pickLabel: string }) {
@@ -23,8 +25,6 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hideFew, setHideFew] = useState(() => points.filter((p) => !p.lowSample).length >= 10);
   const [hover, setHover] = useState<TierPoint | null>(null);
-  /** Where the tooltip points (inner plot coords): the dot, or beside the label being hovered. */
-  const [anchor, setAnchor] = useState<{ x: number; y: number; side?: 'left' | 'right' } | null>(null);
   const mounted = useMounted();
 
   const [attrsOn, setAttrsOn] = useState<Set<AttrKey>>(() => new Set(ATTRS.map((a) => a.key)));
@@ -87,13 +87,7 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
     const my = e.clientY - box.top + OVER.y;
     // Pointer on a name label → that hero (labels never overlap, so the first hit is the only one).
     const onLabel = labels.find((l) => mx >= l.x - 2 && mx <= l.x + l.w + 2 && my >= l.y - 1 && my <= l.y + l.h + 1);
-    if (onLabel) {
-      // Open beside the label so it doesn't cover it: to its right, or to its left near the right edge.
-      const fitsRight = M.left + onLabel.x + onLabel.w + 280 < width;
-      setHover(onLabel.p);
-      setAnchor(fitsRight ? { x: onLabel.x + onLabel.w, y: onLabel.y, side: 'right' } : { x: onLabel.x, y: onLabel.y, side: 'left' });
-      return;
-    }
+    if (onLabel) { setHover(onLabel.p); return; }
     let best: TierPoint | null = null;
     let bestD = HIT * HIT;
     for (const p of shown) {
@@ -101,10 +95,20 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
       if (d < bestD) { bestD = d; best = p; }
     }
     setHover(best);
-    setAnchor(best && { x: sx(best.pickRate), y: sy(best.winRate) });
   }
 
   const fewCount = points.filter((p) => p.lowSample).length;
+
+  // The tooltip always opens to the right of the hero's name (or of the dot when its label is hidden).
+  // Near the right edge it is pulled inside the chart and drops below the name so it doesn't cover it.
+  const tip = hover ? (() => {
+    const l = labels.find((x) => x.p.heroId === hover.heroId);
+    const right = M.left + (l ? l.x + l.w : sx(hover.pickRate) + RX);
+    const top = M.top + (l ? l.y : sy(hover.winRate) - 7);
+    const fits = right + 14 + TIP_W <= width;
+    // (Tooltip draws 12px above y.)
+    return { x: fits ? right : width - TIP_W - 18, y: fits ? top : top + (l ? l.h : 14) + 18 };
+  })() : null;
 
   return (
     <div className="space-y-3">
@@ -168,7 +172,7 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
           </g>
         </svg>
         {hover && (
-          <Tooltip x={M.left + (anchor?.x ?? sx(hover.pickRate))} y={M.top + (anchor?.y ?? sy(hover.winRate))} side={anchor?.side} width={width}>
+          <Tooltip x={tip!.x} y={tip!.y} side="right" width={width}>
             <div className="mb-1.5 flex items-center gap-2 font-semibold">
               {hover.img && <img src={hover.img} alt="" className="h-5 w-9 rounded object-cover" />}
               {hover.name}
