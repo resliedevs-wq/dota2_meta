@@ -44,6 +44,13 @@ and both rank groups, then writes one guide per hero × position × rank group t
 - **Items** in four slots: starting sets (before 0:00), then the first purchase of each core item in
   early (0–15 min), mid (15–30) and late (30+). Ranked by how often they're bought; the win rate is
   compared with the hero's win rate in games that lasted at least as long.
+  Source: STRATZ's purchase list misses Bottle, Aghanim's Shard (mostly) and items newer than its item
+  data (7.42's Sabatons, Skypiercer, …). The `od-purchases` loop therefore looks up a sample of Divine+
+  matches on OpenDota (2–12 days old, so OpenDota has parsed about half of them; `OPENDOTA_PURCHASES_DAILY`,
+  3,000 lookups/day, paid calls) and stores their complete purchase logs. Once a group has
+  `ITEM_OD_MIN_MATCHES` (3,000) OpenDota-parsed matches in the patch, its item timings and starting sets
+  come only from those; until then from STRATZ. The status page shows the active source. The Pros
+  comparison stays on STRATZ.
 - **Skills**: most common order for levels 1–10, which ability is maxed first, talent pick rates.
 - **Teammates / opponents**: win rate together vs. what both heroes' own win rates predict,
   pulled toward zero for small samples.
@@ -57,23 +64,38 @@ games (50 in Top 1000) are flagged as small samples.
 Discovery uses OpenDota's free tier (3,000 calls/day per IP, resets 00:00 UTC). Normal use is ~150–950
 calls/day: live discovery first, then the history backfill, then leaderboard lookups
 (`OPENDOTA_DAILY_BUDGET`, 800). Optional paid overflow: put a key in `secrets/opendota_key` and the
-worker adds it only after the free quota is spent, up to `OPENDOTA_PAID_DAILY_MAX` (2,000 ≈ $0.20) paid
-calls per day; leaderboard lookups never use it. Delete the file and restart the worker to turn it off.
+worker adds it only after the free quota is spent, up to `OPENDOTA_PAID_DAILY_MAX` (4,000 ≈ $0.40) paid
+calls per day; leaderboard lookups never use it. The purchase-log sample (see Guides) needs it: about
+3,000 paid calls a day (≈ $9/month). Delete the file and restart the worker to turn both off.
 
 ## Written guides
 
 The `write-guides` job (at :20 and :50) sends each guide's data — abilities and item effects from
 dotaconstants, Aghanim's upgrades, the hero's patch changes, skill/talent/item stats, teammates and
 opponents — to an OpenAI-compatible gateway (local magpie, model `codex/gpt-6.2-sol`) and stores the
-structured answer in `guide_writeups`: an item roadmap (start, early/mid/late core, situational with
-triggers), the skill max order, the popular talents with a reason each, and optional basic/advanced
-combos. Items or abilities the model names that aren't in the data are dropped.
+structured answer in `guide_writeups`. The choices are made by script, so the same numbers always give
+the same advice; the model only writes the text (summary, a reason per item and talent, situational
+triggers, basic/advanced combos), and its answer is rebuilt around the fixed picks
+(`src/writer/picks.ts`, `PICK_RULES`):
 
-A guide is written once, then rewritten only when its key data changes — the main starting set, the
-top 3 items of each phase (as sets: popularity swaps don't count), the max order or a popular talent —
+- start: the most common starting set; max order: by points at level 12; talents: most picked per tier.
+- early / mid / late: up to 3 items each with ≥25% / 20% / 8% of games (first bought in that phase),
+  the most bought first, shown in buy order. Late takes finished items only. A component is dropped when
+  the item built from it is bought about as often in the same phase. Win rate never demotes a popular
+  item; it only drops a minority item (<50%) that loses 5+ points.
+- Aghanim's Shard never takes one of those slots: bought in ≥20% of games, it's a 4th item in the phase
+  most players buy it.
+- situational: up to 3 finished items (1–40% of games, not losing 2+ points), Gem of True Sight when
+  2%+ of games end with one, and Divine Rapier whenever anyone builds it.
+
+Preview the picks without the LLM: `npx tsx src/writer/picksPreview.ts <heroId>:<position> …` (in
+`apps/worker`).
+
+A guide is written once, then rewritten only when its picks change — starting set, items of each
+phase and situational (as sets: a change in buy order doesn't count), Gem, max order or a talent —
 and the old text is at least `WRITEUP_MIN_AGE_DAYS` (7) old. A `WRITER_VERSION` bump counts as a change.
 Limits: `WRITEUP_PER_RUN` (20), `WRITEUP_DAILY_LIMIT` (50); usage is in `sync_state` key `writer` (about
-9k prompt + 1.2k completion tokens per guide). A full rewrite now:
+2.5k prompt + 1.2k completion tokens per guide). A full rewrite now:
 `WRITEUP_FORCE=1 WRITEUP_PER_RUN=400 pnpm job write-guides` (ignores the age and daily limits).
 Preview the prompt for one guide with
 `pnpm --filter @dm/worker exec tsx src/writer/preview.ts <heroId> [position]`.
@@ -139,6 +161,7 @@ colour-blind-checked palette.
   leaderboard rank, and the verified-pro directory
 - **STRATZ** for match rank and the match itself: players, items, purchase timings, skill order,
   picks/bans, positions and laning
+- **OpenDota** match details for a sample of matches: complete purchase logs (see Guides)
 - **dotaconstants** for heroes, items, abilities, facets and server regions
 - **dota2.com datafeed** for official patch notes
 

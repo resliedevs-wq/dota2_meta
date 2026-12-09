@@ -71,6 +71,13 @@
       "when": 1796824555285,
       "tag": "0009_jazzy_guardian",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796826968489,
+      "tag": "0010_pink_killraven",
+      "breakpoints": true
     }
   ]
 }

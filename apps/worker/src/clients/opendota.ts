@@ -13,7 +13,7 @@ function readKey(file: string | undefined) {
  *
  * Optional paid overflow: with OPENDOTA_API_KEY_FILE set, calls stay keyless (free) until today's free
  * quota is spent, then carry the key ($0.0001 per call) for the rest of the UTC day, up to
- * OPENDOTA_PAID_DAILY_MAX calls (default 2,000 ≈ $0.20). The key is never logged.
+ * OPENDOTA_PAID_DAILY_MAX calls (default 4,000 ≈ $0.40). The key is never logged.
  */
 export class OpenDotaClient {
   private limiter: RateLimiter;
@@ -28,7 +28,7 @@ export class OpenDotaClient {
   constructor(opts: { spacingMs?: number; key?: string; paidMax?: number } = {}) {
     this.limiter = new RateLimiter(opts.spacingMs ?? 1500);
     this.key = opts.key ?? readKey(process.env.OPENDOTA_API_KEY_FILE);
-    this.paidMax = opts.paidMax ?? (Number(process.env.OPENDOTA_PAID_DAILY_MAX) || 2000);
+    this.paidMax = opts.paidMax ?? (Number(process.env.OPENDOTA_PAID_DAILY_MAX) || 4000);
   }
 
   get hasKey() { return !!this.key; }

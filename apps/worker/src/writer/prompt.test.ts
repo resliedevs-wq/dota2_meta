@@ -1,6 +1,7 @@
 import type { GuideData, GuideWriteup } from '@dm/shared';
 import { describe, expect, it } from 'vitest';
-import { buildUserPrompt, isSituationalItem, popularTalents, sanitizeWriteup, writeupInputHash, type WriterContext } from './prompt.ts';
+import type { Picks } from './picks.ts';
+import { applyPicks, buildUserPrompt, fixedGuide, isSituationalItem, popularTalents, writeupInputHash, type WriterContext } from './prompt.ts';
 
 const item = (itemId: number, share: number) => ({ itemId, games: 100, share, winRate: 0.5, winRateDelta: 0.02, medianTimeS: 600 });
 const guide: GuideData = {
@@ -15,44 +16,44 @@ const guide: GuideData = {
   allies: { best: [{ heroId: 30, games: 40, winRate: 0.6, expected: 0.52, score: 0.08 }], worst: [] },
   enemies: { best: [], worst: [] }, lane: null,
 };
-const names: Record<number, string> = { 1: 'Tranquil Boots', 2: 'Iron Branch', 3: 'Blink Dagger', 4: "Shiva's Guard", 10: 'Meat Hook', 11: 'Rot', 12: 'Meat Shield', 13: 'Dismember', 90: '+5 Armor', 91: '+10% Rot Slow', 30: 'Witch Doctor' };
+const names: Record<number, string> = { 133: 'Divine Rapier', 5: 'Black King Bar', 1: 'Tranquil Boots', 2: 'Iron Branch', 3: 'Blink Dagger', 4: "Shiva's Guard", 10: 'Meat Hook', 11: 'Rot', 12: 'Meat Shield', 13: 'Dismember', 90: '+5 Armor', 91: '+10% Rot Slow', 30: 'Witch Doctor' };
 const ctx: WriterContext = {
   hero: { name: 'Pudge', roles: ['Disabler'], primaryAttr: 'str', attackType: 'Melee' },
   abilities: [{ id: 11, name: 'Rot', info: { desc: 'Deals %damage% damage around Pudge.', behavior: 'No Target', dmgType: 'Magical', bkbPierce: null, cd: null, mana: null, values: [] } }],
   abilityName: (id) => names[id] ?? '?', heroName: (id) => names[id] ?? '?',
   item: (id) => (names[id] ? { name: names[id]!, cost: 100, info: id === 3 ? { effects: ['active Blink: Teleport.'], cd: 15, mana: null, notes: null } : null } : undefined),
-  isSituational: (id) => id === 3,
+  gemName: 'Gem of True Sight',
+  picks: { early: [1], mid: [3], late: [4], situational: [133], shard: null, gem: true },
   positionLabel: 'All positions', groupLabel: 'Divine+', patchChanges: ['7.42 Dismember: damage reduced'], lowSample: false,
   upgrades: ["Aghanim's Scepter (upgrades Rot): more radius."], positionMix: ['soft support 55%'],
 };
 
 describe('buildUserPrompt', () => {
   const text = buildUserPrompt(guide, ctx);
-  it('names abilities, items, talents and pairs instead of ids', () => {
-    for (const s of ['1 Meat Hook, 2 Rot', 'Tranquil Boots — 60% of games', 'Witch Doctor (+8.0)', 'Blink Dagger (CD 15s): active Blink', 'Positions played: soft support 55%', "Aghanim's Scepter (upgrades Rot)"]) {
+  it('names abilities, fixed picks, talents and pairs instead of ids', () => {
+    for (const s of ['MAX ORDER (fixed): Rot > Meat Shield > Meat Hook', 'STARTING ITEMS (fixed): Tranquil Boots, Iron Branch', '- Tranquil Boots (60% of games, around 10:00)',
+      'Witch Doctor (+8.0)', 'Blink Dagger (CD 15s): active Blink', 'Positions played: soft support 55%', "Aghanim's Scepter (upgrades Rot)"]) {
       expect(text).toContain(s);
     }
   });
-  it('offers rare finished items (e.g. Divine Rapier) as situational candidates only', () => {
-    const t = buildUserPrompt({ ...guide, items: { ...guide.items, rare: [item(133, 0.02), item(2, 0.02)] } },
-      { ...ctx, item: (id) => (id === 133 ? { name: 'Divine Rapier', cost: 5600, info: null } : ctx.item(id)), isSituational: (id) => id === 3 || id === 133 });
-    expect(t).toContain('Rarer finished items (situational only, never core):\n- Divine Rapier');
-    expect(t).toMatch(/SITUATIONAL CANDIDATES[^\n]*Divine Rapier/);
-    expect(t).not.toMatch(/Rarer finished items[^]*Iron Branch — 2%/);
+  it('lists situational picks with Gem, then Divine Rapier last', () => {
+    expect(text).toMatch(/SITUATIONAL \(fixed, in this order\):\n- Gem of True Sight\n- Divine Rapier/);
+    const t = buildUserPrompt(guide, { ...ctx, picks: { ...ctx.picks, situational: [133, 5] } });
+    expect(t).toMatch(/SITUATIONAL[^\n]*\n- Black King Bar\n- Gem of True Sight\n- Divine Rapier/);
   });
   it('removes unresolved %placeholders% from descriptions', () => expect(text).not.toMatch(/%damage%/));
 });
 
 describe('writeupInputHash', () => {
-  it('ignores small number changes but reacts to a different core item', () => {
-    const h = writeupInputHash(guide, false);
-    expect(writeupInputHash({ ...guide, games: 999, winRate: 0.55 }, false)).toBe(h);
-    expect(writeupInputHash({ ...guide, items: { ...guide.items, mid: [item(5, 0.5)] } }, false)).not.toBe(h);
+  const picks: Picks = { early: [1], mid: [3], late: [4], situational: [], shard: null, gem: false };
+  it('ignores number changes but reacts to a different pick', () => {
+    const h = writeupInputHash(guide, false, picks);
+    expect(writeupInputHash({ ...guide, games: 999, winRate: 0.55 }, false, picks)).toBe(h);
+    expect(writeupInputHash(guide, false, { ...picks, mid: [5] })).not.toBe(h);
+    expect(writeupInputHash(guide, false, { ...picks, gem: true })).not.toBe(h);
   });
-  it('ignores popularity swaps among the top 3 items and changes past them', () => {
-    const g = { ...guide, items: { ...guide.items, late: [item(4, 0.3), item(6, 0.2), item(7, 0.1)] } };
-    const h = writeupInputHash(g, false);
-    expect(writeupInputHash({ ...g, items: { ...g.items, late: [item(7, 0.3), item(4, 0.2), item(6, 0.1), item(8, 0.05)] } }, false)).toBe(h);
+  it('ignores a change in buy order', () => {
+    expect(writeupInputHash(guide, false, { ...picks, late: [4, 6] })).toBe(writeupInputHash(guide, false, { ...picks, late: [6, 4] }));
   });
 });
 
@@ -60,7 +61,7 @@ describe('popular talents', () => {
   it('takes the most-picked option, not the higher win rate', () => {
     expect(popularTalents(guide).map((t) => [t.level, t.abilityId])).toEqual([[10, 90]]);
   });
-  it('lists the fixed pick in the prompt', () => expect(buildUserPrompt(guide, ctx)).toContain('level 10: PICK +5 Armor (67% picked'));
+  it('lists the fixed pick in the prompt', () => expect(buildUserPrompt(guide, ctx)).toContain('level 10: PICK +5 Armor | other: +10% Rot Slow'));
 });
 
 describe('isSituationalItem', () => {
@@ -87,20 +88,34 @@ describe('isSituationalItem', () => {
   });
 });
 
-describe('sanitizeWriteup', () => {
-  it('drops disallowed items and abilities, and enforces the popular talents', () => {
+describe('applyPicks', () => {
+  const fixed = fixedGuide(guide, ctx);
+  it('builds the fixed guide from the picks', () => {
+    expect(fixed).toEqual({
+      start: ['Tranquil Boots', 'Iron Branch'], early: ['Tranquil Boots'], mid: ['Blink Dagger'], late: ["Shiva's Guard"],
+      situational: ['Gem of True Sight', 'Divine Rapier'], maxOrder: ['Rot', 'Meat Shield', 'Meat Hook'], talents: [{ level: 10, name: '+5 Armor' }],
+    });
+  });
+  it('keeps the picks and attaches the text by name, then by position', () => {
     const w: GuideWriteup = {
       summary: 's',
-      items: { start: { items: ['Iron Branch', 'Tango'], note: '' }, early: [{ item: 'Tranquil Boots', why: 'a' }, { item: 'Iron Branch', why: '' }], mid: [{ item: 'Divine Rapier', why: '' }], late: [], situational: [] },
-      skills: { maxOrder: ['Rot', 'Fireball'], talents: [{ level: 10, pick: '+10% Rot Slow', why: 'slow' }, { level: 15, pick: '+x', why: 'y' }] },
+      items: {
+        start: { items: ['Tango'], note: 'n' },
+        early: [{ item: 'Iron Branch', why: 'extra' }, { item: 'tranquil boots', why: 'sustain' }],
+        mid: [{ item: 'Blink', why: 'initiate' }],
+        late: [],
+        situational: [{ item: 'Divine Rapier', when: 'stalemate' }, { item: 'Gem of True Sight', when: 'invisible heroes' }],
+      },
+      skills: { maxOrder: ['Fireball'], talents: [{ level: 10, pick: '+10% Rot Slow', why: 'slow' }] },
       combos: { basic: null, advanced: null },
     };
-    const out = sanitizeWriteup(w, { start: new Set(['Iron Branch']), roadmap: new Set(['Tranquil Boots']), situational: new Set(['Blink Dagger']), abilities: new Set(['Rot']) }, [{ level: 10, name: '+5 Armor' }]);
-    expect(out.writeup.items.start.items).toEqual(['Iron Branch']);
-    expect(out.writeup.items.early.map((i) => i.item)).toEqual(['Tranquil Boots']);
-    expect(out.writeup.items.mid).toEqual([]);
-    expect(out.writeup.skills.maxOrder).toEqual(['Rot']);
-    expect(out.writeup.skills.talents).toEqual([{ level: 10, pick: '+5 Armor', why: '' }]);
-    expect(out.dropped.toSorted()).toEqual(['Divine Rapier', 'Fireball', 'Iron Branch', 'Tango', 'talent 10: +10% Rot Slow → +5 Armor']);
+    const out = applyPicks(w, fixed);
+    expect(out.writeup.items.start).toEqual({ items: ['Tranquil Boots', 'Iron Branch'], note: 'n' });
+    expect(out.writeup.items.early).toEqual([{ item: 'Tranquil Boots', why: 'sustain' }]);
+    expect(out.writeup.items.mid).toEqual([{ item: 'Blink Dagger', why: 'initiate' }]);
+    expect(out.writeup.items.late).toEqual([{ item: "Shiva's Guard", why: '' }]);
+    expect(out.writeup.items.situational).toEqual([{ item: 'Gem of True Sight', when: 'invisible heroes' }, { item: 'Divine Rapier', when: 'stalemate' }]);
+    expect(out.writeup.skills).toEqual({ maxOrder: ['Rot', 'Meat Shield', 'Meat Hook'], talents: [{ level: 10, pick: '+5 Armor', why: '' }] });
+    expect(out.issues).toEqual(['mid: Blink → Blink Dagger', "late: no text for Shiva's Guard", 'talent: no text for +5 Armor']);
   });
 });

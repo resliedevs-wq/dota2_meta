@@ -50,6 +50,11 @@ export default async function StatusPage() {
   const od = state.get('opendota:usage') as { day?: string; used?: number } | undefined;
   const m = m24[0]!;
   const watch = state.get('watchdog') as { messages?: string[]; checkedAt?: string } | undefined;
+  const today = new Date().toISOString().slice(0, 10);
+  const odp = state.get('od-purchases') as { day?: string; calls?: number; parsed?: number; totalChecked?: number; totalParsed?: number } | undefined;
+  const sources = state.get('item-source') as Record<string, Record<string, { source: string; odMatches: number }>> | undefined;
+  const itemPatch = Object.keys(sources ?? {}).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0];
+  const itemSrc = itemPatch ? sources![itemPatch]!['divine_plus'] : undefined;
 
   return (
     <div className="space-y-6">
@@ -79,6 +84,16 @@ export default async function StatusPage() {
           <Tile label="Immortal" value={m.immortal} />
           <Tile label="Top 1000 (≥5/10)" value={m.top1000} />
           <Tile label="With parsed details" value={m.divine ? `${Math.round((100 * m.parsed) / m.divine)}%` : '—'} />
+        </div>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-lg font-semibold">Item timings</h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Tile label={`Source, patch ${itemPatch ?? '—'}`} value={itemSrc ? (itemSrc.source === 'opendota' ? 'OpenDota' : 'STRATZ') : '—'}
+            hint="Item timings and starting items switch to OpenDota purchase logs (complete: Bottle, new items) once a patch has 3,000 sampled matches" />
+          <Tile label="OpenDota-parsed matches this patch" value={itemSrc?.odMatches ?? 0} hint={`${(odp?.totalParsed ?? 0).toLocaleString('en')} of ${(odp?.totalChecked ?? 0).toLocaleString('en')} looked up had a parse`} />
+          <Tile label="Purchase-log lookups today" value={odp?.day === today ? odp.calls ?? 0 : 0} hint={`${odp?.day === today ? odp.parsed ?? 0 : 0} parsed · paid OpenDota calls, matches 2–12 days old`} />
         </div>
       </section>
 

@@ -7,6 +7,7 @@ import { createStratzDetails } from './loops/stratzDetails.ts';
 import { createStratzScreen } from './loops/stratzScreen.ts';
 import { createBackfill } from './loops/backfill.ts';
 import { createDiscover } from './loops/discover.ts';
+import { createOdPurchases } from './loops/odPurchases.ts';
 import type { LoopResult } from './loops/runner.ts';
 
 export interface Services {
@@ -32,6 +33,8 @@ export function createLoops(db: Db, s: Services): Record<string, () => Promise<L
     const patches = new PatchResolver(db);
     loops['stratz-screen'] = createStratzScreen(db, s.stratz, patches);
     loops['stratz-details'] = createStratzDetails(db, s.stratz);
+    // OpenDota purchase logs for a sample of matches (needs the paid key: the free quota goes to discovery).
+    if (s.opendota.hasKey) loops['od-purchases'] = createOdPurchases(db, s.opendota);
   } else console.warn('[worker] STRATZ_TOKEN_FILE not set: collection loops disabled');
   return loops;
 }

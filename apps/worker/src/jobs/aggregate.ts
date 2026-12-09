@@ -4,11 +4,20 @@ import {
 } from '@dm/db';
 import { isCoreItem } from '@dm/shared';
 import { desc, eq, sql, type SQL } from 'drizzle-orm';
+import { getState, setState } from '../lib/state.ts';
 
 /** Slot boundaries (seconds) — keep in sync with ITEM_SLOTS in @dm/shared. */
 const EARLY_END = 15 * 60;
 const MID_END = 30 * 60;
 const MIN_DURATION_S = 10 * 60;
+/**
+ * Item timings and starting items come from OpenDota's purchase logs (the od-purchases sample) once a
+ * group has this many sampled matches in the patch: they're complete, while STRATZ's purchase list misses
+ * Bottle and items newer than its item data. Until then, from STRATZ.
+ */
+const ITEM_OD_MIN_MATCHES = Number(process.env.ITEM_OD_MIN_MATCHES) || 3000;
+export const ITEM_SOURCE_KEY = 'item-source';
+export type ItemSources = Record<string, Record<string, { source: 'opendota' | 'stratz'; odMatches: number }>>;
 
 /** Each player row once for "all positions" (0) and once for its own position (when known). */
 /** Pass an id list as one int[] parameter (drizzle would otherwise expand arrays into a value list). */
@@ -34,6 +43,21 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
     const [has] = await db.execute<{ ok: boolean }>(sql`
       select exists (select 1 from matches m join patches pa on pa.id = m.patch_id where pa.major_version = ${patch}) as ok`);
     if (!has?.ok) { console.log(`[aggregate] ${patch}: no raw matches, keeping existing aggregates`); continue; }
+    const odCounts = await db.execute<{ grp: string; n: number }>(sql`
+      select g.grp, count(*)::int as n
+      from matches m
+      join patches pa on pa.id = m.patch_id
+      cross join lateral (values ('divine_plus'::text, m.divine_plus), ('top1000'::text, m.top1000)) as g(grp, ok)
+      where g.ok and m.od_parsed and pa.major_version = ${patch} and not m.has_leaver and m.duration_s >= ${MIN_DURATION_S}
+      group by g.grp`);
+    const sources: ItemSources[string] = {};
+    for (const grp of ['divine_plus', 'top1000']) {
+      const n = [...odCounts].find((r) => r.grp === grp)?.n ?? 0;
+      sources[grp] = { source: n >= ITEM_OD_MIN_MATCHES ? 'opendota' : 'stratz', odMatches: n };
+    }
+    const odGroups = Object.keys(sources).filter((g) => sources[g]!.source === 'opendota');
+    const odGrp = sql`${`{${odGroups.join(',')}}`}::text[]`;
+
     await db.transaction(async (tx) => {
       const run = (q: SQL) => tx.execute(q);
 
@@ -42,6 +66,11 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         select g.grp, m.id as match_id, m.duration_s, m.is_parsed, (m.start_time at time zone 'UTC')::date as day,
           mp.slot, mp.account_id, mp.hero_id, mp.position, mp.is_radiant, mp.win, mp.lane_outcome,
           mp.purchase_item_ids, mp.purchase_times, mp.skill_ability_ids,
+          -- Item timings and starting items: the group's source (see ITEM_OD_MIN_MATCHES); the STRATZ
+          -- columns above stay for the pros comparison.
+          case when g.grp = any(${odGrp}) then mp.od_purchase_item_ids else mp.purchase_item_ids end as item_ids,
+          case when g.grp = any(${odGrp}) then mp.od_purchase_times else mp.purchase_times end as item_times,
+          case when g.grp = any(${odGrp}) then coalesce(m.od_parsed, false) and mp.od_purchase_item_ids is not null else m.is_parsed end as has_items,
           mp.final_items || coalesce(mp.backpack, '{}') as end_items,
           case mp.lane
             when 'MID_LANE' then 'mid'
@@ -67,7 +96,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
 
       await run(sql`
         insert into agg_hero (patch, grp, hero_id, position, games, wins, parsed_games, lane_games, lane_wins, lane_draws)
-        select ${patch}, grp, hero_id, pos, count(*), count(*) filter (where win), count(*) filter (where is_parsed),
+        select ${patch}, grp, hero_id, pos, count(*), count(*) filter (where win), count(*) filter (where has_items),
           count(*) filter (where lane_outcome is not null),
           count(*) filter (where lane_outcome in ('win', 'stomp_win')),
           count(*) filter (where lane_outcome = 'draw')
@@ -104,8 +133,8 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         from (
           select p.grp, p.hero_id, pos, p.match_id, p.slot, p.win, u.item, min(u.t) as t
           from _p p ${POS}
-          cross join lateral unnest(p.purchase_item_ids, p.purchase_times) as u(item, t)
-          where p.is_parsed and u.t > 0 and u.item = any(${intArray(coreIds)})
+          cross join lateral unnest(p.item_ids, p.item_times) as u(item, t)
+          where p.has_items and u.t > 0 and u.item = any(${intArray(coreIds)})
           group by 1, 2, 3, 4, 5, 6, 7
         ) firsts
         group by 1, 2, 3, 4, 5, 6 having count(*) >= 3`);
@@ -125,9 +154,9 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         from _p p ${POS}
         cross join lateral (
           select array_agg(u.item order by u.item) as items
-          from unnest(p.purchase_item_ids, p.purchase_times) as u(item, t) where u.t <= 0
+          from unnest(p.item_ids, p.item_times) as u(item, t) where u.t <= 0
         ) s
-        where p.is_parsed and s.items is not null
+        where p.has_items and s.items is not null
         group by 1, 2, 3, 4, 5 having count(*) >= 3`);
 
       await run(sql`
@@ -198,6 +227,8 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         where p.is_parsed and p.map_lane is not null and p.lane_outcome is not null
         group by 1, 2, 3, 4, 5`);
     });
+    await setState(db, ITEM_SOURCE_KEY, { ...((await getState<ItemSources>(db, ITEM_SOURCE_KEY)) ?? {}), [patch]: sources });
+    console.log(`[aggregate] ${patch} items: ${Object.entries(sources).map(([g, s]) => `${g} ${s.source} (${s.odMatches} OpenDota matches)`).join(', ')}`);
     console.log(`[aggregate] ${patch} rebuilt in ${((Date.now() - started) / 1000).toFixed(1)}s`);
     built.push(patch);
   }

@@ -3,7 +3,8 @@ import { type GuideData, type GuideWriteup, type HeroUpgrade, type HeroUpgrades,
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { LlmClient } from '../clients/llm.ts';
 import { getState, setState } from '../lib/state.ts';
-import { buildUserPrompt, isSituationalItem, popularTalents, sanitizeWriteup, SYSTEM_PROMPT, writeupInputHash, type AbilityInfo, type ItemInfo, type WriterContext } from './prompt.ts';
+import { pickInfo, pickItems } from './picks.ts';
+import { applyPicks, buildUserPrompt, fixedGuide, isSituationalItem, SYSTEM_PROMPT, writeupInputHash, type AbilityInfo, type ItemInfo, type WriterContext } from './prompt.ts';
 
 const PER_RUN = Number(process.env.WRITEUP_PER_RUN) || 20;
 const DAILY_LIMIT = Number(process.env.WRITEUP_DAILY_LIMIT) || 50;
@@ -15,8 +16,9 @@ const MIN_AGE_MS = (Number(process.env.WRITEUP_MIN_AGE_DAYS) || 7) * 24 * 3600_0
 interface WriterState { day: string; count: number; promptTokens: number; completionTokens: number; failures: number; lastError?: string }
 
 /**
- * Writes the LLM guide text (summary, item roadmap, skill route, combos) for guides of the current
- * patch: guides without text first, then guides whose key data changed, biggest samples first.
+ * Writes the guide text for guides of the current patch: guides without text first, then guides whose
+ * picks changed, biggest samples first. Items, max order and talents are picked by script (picks.ts,
+ * fixedGuide); the LLM writes the summary, the reasons and the combos.
  * Optional WRITEUP_ONLY="heroId[:position],…" limits a run to specific guides (for testing).
  */
 export async function writeGuides(db: Db, llm = new LlmClient()) {
@@ -31,11 +33,13 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
   const budget = process.env.WRITEUP_FORCE === '1' ? PER_RUN : Math.min(PER_RUN, DAILY_LIMIT - st.count);
   if (budget <= 0) return { written: 0, reason: 'daily limit' };
 
-  const [guideRows, existing] = await Promise.all([
+  const [guideRows, existing, itemRows] = await Promise.all([
     db.select().from(guides).where(eq(guides.patch, patch)),
     db.select({ grp: guideWriteups.grp, heroId: guideWriteups.heroId, position: guideWriteups.position, inputHash: guideWriteups.inputHash, createdAt: guideWriteups.createdAt })
       .from(guideWriteups).where(eq(guideWriteups.patch, patch)),
+    loadItemRows(db),
   ]);
+  const info = itemPickInfo(itemRows);
   const only = process.env.WRITEUP_ONLY?.split(',').map((s) => s.split(':').map(Number));
   const have = new Map(existing.map((w) => [`${w.grp}|${w.heroId}|${w.position}`, w]));
   const now = Date.now();
@@ -44,7 +48,7 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
   const todo = guideRows
     .filter((g) => g.position > 0 || !hasRoles.has(`${g.grp}|${g.heroId}`))
     .filter((g) => !only || only.some(([h, p]) => h === g.heroId && (p === undefined || p === g.position)))
-    .map((g) => ({ g, hash: writeupInputHash(g.data as GuideData, g.lowSample), prev: have.get(`${g.grp}|${g.heroId}|${g.position}`) }))
+    .map((g) => ({ g, hash: writeupInputHash(g.data as GuideData, g.lowSample, pickItems(g.data as GuideData, info)), prev: have.get(`${g.grp}|${g.heroId}|${g.position}`) }))
     // WRITEUP_FORCE=1 (with WRITEUP_ONLY) rewrites unconditionally, e.g. to pilot a prompt change.
     .filter(({ hash, prev }) => !prev || process.env.WRITEUP_FORCE === '1' || (prev.inputHash !== hash && now - prev.createdAt.getTime() > MIN_AGE_MS))
     .sort((a, b) => Number(!!a.prev) - Number(!!b.prev) || b.g.sampleSize - a.g.sampleSize)
@@ -61,8 +65,8 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
       const wctx = ctx.forGuide(g, t.g.lowSample);
       try {
         const { data, usage } = await llm.json<GuideWriteup>(SYSTEM_PROMPT, buildUserPrompt(g, wctx), 'guide_writeup', WRITEUP_JSON_SCHEMA);
-        const clean = sanitizeWriteup(data, wctx.allowed, popularTalents(g).map((t) => ({ level: t.level, name: wctx.abilityName(t.abilityId) })));
-        if (clean.dropped.length) dropped.push(`${wctx.hero.name}/${g.position}: ${clean.dropped.join(', ')}`);
+        const clean = applyPicks(data, fixedGuide(g, wctx));
+        if (clean.issues.length) dropped.push(`${wctx.hero.name}/${g.position}: ${clean.issues.join(', ')}`);
         const row = { patch, grp: t.g.grp, heroId: t.g.heroId, position: t.g.position, model: llm.model, inputHash: t.hash, sampleSize: t.g.sampleSize, writeup: clean.writeup, createdAt: new Date() };
         await db.insert(guideWriteups).values(row).onConflictDoUpdate({
           target: [guideWriteups.patch, guideWriteups.grp, guideWriteups.heroId, guideWriteups.position],
@@ -88,7 +92,7 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
     db.select().from(heroes),
     db.select({ heroId: heroAbilities.heroId, kind: heroAbilities.kind, sort: heroAbilities.sort, id: abilities.id, name: abilities.name, dname: abilities.dname, info: abilities.info })
       .from(heroAbilities).innerJoin(abilities, eq(abilities.id, heroAbilities.abilityId)).where(inArray(heroAbilities.heroId, heroIds)),
-    db.select({ id: items.id, dname: items.dname, name: items.name, cost: items.cost, qual: items.qual, isRecipe: items.isRecipe, isNeutral: items.isNeutral, components: items.components, info: items.info }).from(items),
+    loadItemRows(db),
     db.select({ heroId: patchChanges.heroId, entityType: patchChanges.entityType, entityId: patchChanges.entityId, note: patchChanges.note, version: patches.version })
       .from(patchChanges).innerJoin(patches, eq(patches.id, patchChanges.patchId))
       .where(and(eq(patches.majorVersion, patch), inArray(patchChanges.heroId, heroIds)))
@@ -97,8 +101,7 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
   const heroById = new Map(heroRows.map((h) => [h.id, h]));
   const abilityName = new Map(abilRows.map((a) => [a.id, a.dname ?? a.name]));
   const itemById = new Map(itemRows.map((i) => [i.id, { name: i.dname ?? i.name, cost: i.cost, info: i.info as ItemInfo | null }]));
-  const ingredients = new Set(itemRows.flatMap((i) => i.components ?? []));
-  const situational = new Set(itemRows.filter((i) => isSituationalItem(i, ingredients)).map((i) => i.id));
+  const info = itemPickInfo(itemRows);
   const gemName = itemRows.find((i) => i.name === 'gem')?.dname ?? 'Gem of True Sight';
 
   return {
@@ -106,17 +109,13 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
       const h = heroById.get(g.heroId)!;
       const own = abilRows.filter((a) => a.heroId === g.heroId && a.kind === 'ability' && a.dname && !a.name.startsWith('generic_hidden'))
         .sort((a, b) => a.sort - b.sort);
-      const listed = [...g.items.early, ...g.items.mid, ...g.items.late].map((i) => i.itemId);
       const changes = changeRows.filter((c) => c.heroId === g.heroId).map((c) =>
         `${c.version}${c.entityType === 'ability' && c.entityId ? ` ${abilityName.get(c.entityId) ?? ''}` : c.entityType === 'talent' ? ' talents' : ''}: ${c.note}`);
-      const nameOf = (id: number) => itemById.get(id)?.name;
-      const names = (ids: number[]) => new Set(ids.map(nameOf).filter((n): n is string => !!n));
-      const ctx: WriterContext & { allowed: { start: Set<string>; roadmap: Set<string>; situational: Set<string>; abilities: Set<string> } } = {
+      const ctx: WriterContext = {
         hero: { name: h.localizedName, roles: h.roles, primaryAttr: h.primaryAttr, attackType: h.attackType },
         abilities: own.map((a) => ({ id: a.id, name: a.dname!, info: a.info as AbilityInfo | null })),
         abilityName: (id) => abilityName.get(id) ?? `ability ${id}`,
         item: (id) => itemById.get(id),
-        isSituational: (id) => situational.has(id),
         heroName: (id) => heroById.get(id)?.localizedName ?? `hero ${id}`,
         positionLabel: POSITION_LABELS[g.position] ?? 'Unknown role',
         groupLabel: RANK_GROUPS.find((r) => r.id === g.grp)?.label ?? g.grp,
@@ -127,16 +126,21 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
           .filter((o) => o.grp === g.grp && o.heroId === g.heroId && o.position > 0)
           .map((o) => o.data as GuideData).toSorted((a, b) => b.pickRate - a.pickRate)
           .map((o) => `${POSITION_LABELS[o.position]!.toLowerCase()} ${Math.round(o.pickRate * 100)}%`),
-        allowed: {
-          start: names(g.startingItems.flatMap((s) => s.items)),
-          roadmap: names(listed),
-          situational: new Set([...names([...listed, ...(g.items.rare ?? []).map((i) => i.itemId)].filter((id) => situational.has(id))), gemName]),
-          abilities: new Set(own.map((a) => a.dname!)),
-        },
+        picks: pickItems(g, info),
+        gemName,
       };
       return ctx;
     },
   };
+}
+
+function loadItemRows(db: Db) {
+  return db.select({ id: items.id, dname: items.dname, name: items.name, cost: items.cost, qual: items.qual, isRecipe: items.isRecipe, isNeutral: items.isNeutral, components: items.components, info: items.info }).from(items);
+}
+
+function itemPickInfo(rows: Awaited<ReturnType<typeof loadItemRows>>) {
+  const ingredients = new Set(rows.flatMap((i) => i.components ?? []));
+  return pickInfo(rows, (r) => isSituationalItem(r, ingredients));
 }
 
 /** Aghanim's Scepter / Shard effects as prompt lines (from heroes.upgrades, synced from dotaconstants). */

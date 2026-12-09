@@ -1,8 +1,9 @@
-import type { GuideData, GuideItem, GuideWriteup } from '@dm/shared';
+import type { GuideData, GuideWriteup } from '@dm/shared';
 import { createHash } from 'node:crypto';
+import type { Picks } from './picks.ts';
 
 /** Bump when the prompt changes in a way that should rewrite every guide. */
-export const WRITER_VERSION = 6;
+export const WRITER_VERSION = 7;
 
 /** Situational items must cost at least this much (so early buys like Magic Wand or Bracer aren't "situational"). */
 export const SITUATIONAL_MIN_COST = 1000;
@@ -27,16 +28,18 @@ export interface WriterContext {
   abilityName: (id: number) => string;
   item: (id: number) => { name: string; cost: number | null; info: ItemInfo | null } | undefined;
   heroName: (id: number) => string;
-  /** May be recommended as situational (see isSituationalItem). */
-  isSituational: (id: number) => boolean;
   positionLabel: string;
   groupLabel: string;
   patchChanges: string[];
   lowSample: boolean;
   /** Aghanim's Scepter / Shard effects for this hero. */
   upgrades: string[];
+  /** Display name of Gem of True Sight. */
+  gemName: string;
   /** All-positions guides: how the hero's games split by position, e.g. "position 4 55%". */
   positionMix: string[];
+  /** The scripted item picks (picks.ts): the text explains these, it can't change them. */
+  picks: Picks;
 }
 
 const ATTR: Record<string, string> = { str: 'Strength', agi: 'Agility', int: 'Intelligence', all: 'Universal' };
@@ -46,20 +49,17 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.abs(s) % 60).pa
 const clean = (s: string) => s.replace(/%[a-z_]+%/gi, 'some').replace(/\s+/g, ' ').trim();
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-export const SYSTEM_PROMPT = `You are a concise Dota 2 coach writing a guide card for high-rank EU players (Divine and above).
-Base every recommendation on the match data given. The page already shows every number next to your text, so never restate shares, win rates, timings or sample sizes; explain the gameplay reason instead.
+export const SYSTEM_PROMPT = `You are a concise Dota 2 coach writing the text of a guide card for high-rank EU players (Divine and above).
+The items, skill order and talents are already chosen from match data. You explain them: never add, drop, replace or reorder them. The page shows every number next to your text, so never restate shares, win rates, timings or sample sizes; explain the gameplay reason instead.
 
-Items
-- Use item names exactly as written. Recommend only items that appear in the data's lists.
-- start: the most common set for this hero's main role; mention a swap in the note if useful.
-- early, mid, late: 2–3 core items each, in buy order, from the item lists (any item there, cheap ones like Magic Wand included). Core = popular AND robust (Δ not clearly negative, enough games). A high-Δ item with a small share is situational, not core.
-- Late shares are naturally low (many games end before 30 minutes and only the first purchase counts), so still pick the 2–3 best late items by share and Δ together.
-- situational: 2–5 items ONLY from the SITUATIONAL CANDIDATES list, each with a concrete trigger (enemy heroes or damage type, lane state, game state). A rare item is fine here when its trigger is clear. If Divine Rapier is a candidate, always include it (last), with its trigger: a late game where one more hit of damage wins fights, high ground or a stalemate, and you can keep it safe. Gem of True Sight is a candidate when invisible or illusion heroes are a problem; use its held-at-end numbers, not purchases (supports usually buy it, cores often carry it).
-- why/when/note: the gameplay purpose in at most ~12 words.
+Items (use item names exactly as written)
+- start: copy the starting items exactly. note: one short tip, e.g. a swap from the alternative sets, ≤ 12 words; empty if nothing useful.
+- early, mid, late: exactly the listed items in the listed order, each with why: its gameplay purpose for this hero, ≤ 12 words. Aghanim's Shard: what it does for this hero.
+- situational: exactly the listed items, each with when: a concrete trigger (enemy heroes or damage type, lane state, game state), ≤ 14 words. Divine Rapier: a late game where one more hit of damage wins fights, high ground or a stalemate, and you can keep it safe. Gem of True Sight: invisible or illusion heroes.
 
 Skills
-- maxOrder: the basic abilities in the order they are maxed, consistent with the level 1–10 build and the level-12 averages.
-- talents: the picks are fixed (the most-picked option per tier, as listed). Return exactly those, one per listed tier, each with why ≤ 10 words.
+- maxOrder: copy the given max order.
+- talents: exactly the listed picks, one per tier, each with why ≤ 10 words.
 
 Combos
 - A combo is a sequence whose ORDER creates extra value: one step sets up, enables or amplifies the next (a disable that lands the follow-up, a positioning step that makes an area spell hit several heroes, an item that enables a cast). Casting spells one after another, or "shield, then attack", is not a combo. Many heroes (supports, passive or single-target heroes) have no real basic or advanced combo: return null for that part.
@@ -71,11 +71,6 @@ Summary: 2–3 sentences: the role, power spikes, how the hero wins fights and g
 Roles: name them (carry, mid, offlane, soft support, hard support); never use position numbers.
 
 Accuracy: state only mechanics present in the ability, item and upgrade descriptions given. If something is unclear, leave it out.`;
-
-function itemLine(it: GuideItem, ctx: WriterContext) {
-  const name = ctx.item(it.itemId)?.name ?? `item ${it.itemId}`;
-  return `- ${name} — ${pct(it.share)} of games, Δ ${pp(it.winRateDelta)}, t ${mmss(it.medianTimeS)} (n ${it.games})`;
-}
 
 /** The user message: everything the writer knows about this hero × position × rank group. */
 export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
@@ -97,46 +92,42 @@ export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
   for (const u of ctx.upgrades) L.push(`- ${cut(clean(u), 400)}`);
 
   const s = g.skills;
-  if (s.top) {
-    L.push('', `SKILL BUILD levels 1–10 (most common: ${pct(s.top.share)} of games, win rate ${pct(s.top.winRate)})`);
-    L.push(s.top.build.map((id, i) => `${i + 1} ${ctx.abilityName(id)}`).join(', '));
-    for (const alt of s.alternatives.slice(0, 2)) {
-      L.push(`Alternative (${pct(alt.share)}, win rate ${pct(alt.winRate)}): ${alt.build.map((id) => ctx.abilityName(id)).join(', ')}`);
-    }
-  }
-  if (s.maxOrder.length) L.push(`Average points at hero level 12: ${s.maxOrder.map((m) => `${ctx.abilityName(m.abilityId)} ${m.avgPointsAt12.toFixed(1)}`).join(', ')}`);
-  const picks = popularTalents(g);
-  if (picks.length) {
+  if (s.maxOrder.length) L.push('', `MAX ORDER (fixed): ${s.maxOrder.map((m) => ctx.abilityName(m.abilityId)).join(' > ')}`);
+  if (s.top) L.push(`Levels 1–10 (most common build): ${s.top.build.map((id) => ctx.abilityName(id)).join(', ')}`);
+  const talents = popularTalents(g);
+  if (talents.length) {
     L.push('TALENTS — fixed picks (most picked per tier); the other option is shown for context');
-    for (const t of picks) {
+    for (const t of talents) {
       const other = g.skills.talents.find((x) => x.tier === t.tier)?.options.find((o) => o.abilityId !== t.abilityId);
-      L.push(`- level ${t.level}: PICK ${ctx.abilityName(t.abilityId)} (${pct(t.pickRate)} picked, win rate ${pct(t.winRate)})` +
-        (other ? ` | other: ${ctx.abilityName(other.abilityId)} (${pct(other.pickRate)}, win rate ${pct(other.winRate)})` : ''));
+      L.push(`- level ${t.level}: PICK ${ctx.abilityName(t.abilityId)}${other ? ` | other: ${ctx.abilityName(other.abilityId)}` : ''}`);
     }
   }
 
-  L.push('', 'STARTING ITEMS (complete sets bought before the horn)');
-  for (const st of g.startingItems.slice(0, 3)) L.push(`- ${st.items.map((id) => ctx.item(id)?.name ?? id).join(', ')} — ${pct(st.share)} of games, win rate ${pct(st.winRate)}`);
-  L.push('', `ITEMS — first purchase after the horn. share = % of games; Δ = win-rate points vs the hero in games of similar length; t = median time; n = games`);
-  for (const [slot, label] of [['early', 'Early (0–15 min)'], ['mid', 'Mid (15–30 min)'], ['late', 'Late (30+ min)']] as const) {
-    L.push(`${label}:`);
-    for (const it of g.items[slot]) L.push(itemLine(it, ctx));
-  }
-  const rare = (g.items.rare ?? []).filter((i) => ctx.isSituational(i.itemId));
-  if (rare.length) {
-    L.push('Rarer finished items (situational only, never core):');
-    for (const it of rare) L.push(itemLine(it, ctx));
-  }
-  const candidates = [...new Set([...g.items.early, ...g.items.mid, ...g.items.late, ...rare].map((i) => i.itemId))].filter((id) => ctx.isSituational(id));
-  L.push('', `SITUATIONAL CANDIDATES (finished items of ${SITUATIONAL_MIN_COST}+ gold from the lists above, plus Gem of True Sight): ${[...candidates.map((id) => ctx.item(id)?.name ?? id), 'Gem of True Sight'].join(', ')}`);
-  // Holding a gem at the end is biased toward wins (it drops when the carrier dies), so its win rate is not shown.
-  L.push(g.gem ? `Gem of True Sight held at game end: ${pct(g.gem.share)} of games (n ${g.gem.games})` : 'Gem of True Sight held at game end: no games');
+  const name = (id: number) => ctx.item(id)?.name ?? `item ${id}`;
+  const [start, ...alts] = g.startingItems;
+  L.push('', `STARTING ITEMS (fixed): ${start ? start.items.map(name).join(', ') : 'none'}`);
+  for (const a of alts.slice(0, 2)) L.push(`Alternative set: ${a.items.map(name).join(', ')}`);
 
-  const listed = [...new Set([...g.items.early, ...g.items.mid, ...g.items.late].map((i) => i.itemId))];
-  const effects = listed.map((id) => ctx.item(id)).filter((it) => it?.info?.effects.some((e) => e.startsWith('active')));
+  const all = [...g.items.early, ...g.items.mid, ...g.items.late, ...(g.items.rare ?? [])];
+  const stat = (id: number) => all.find((i) => i.itemId === id);
+  const line = (id: number) => {
+    const i = stat(id);
+    return `- ${name(id)}${i ? ` (${pct(i.share)} of games, around ${mmss(i.medianTimeS)})` : ''}`;
+  };
+  const p = ctx.picks;
+  L.push('', 'ITEM ROADMAP (fixed; first purchase after the horn)');
+  for (const [slot, label] of [['early', 'Early (0–15 min)'], ['mid', 'Mid (15–30 min)'], ['late', 'Late (30+ min)']] as const) {
+    L.push(`${label}:${p[slot].length ? '' : ' none'}`);
+    for (const id of p[slot]) L.push(line(id));
+  }
+  const sit = situationalOrder(p, ctx).map((id) => (id === 'gem' ? `- ${ctx.gemName}${g.gem ? ` (held at game end in ${pct(g.gem.share)} of games)` : ''}` : line(id)));
+  L.push(`SITUATIONAL (fixed, in this order):${sit.length ? '' : ' none'}`, ...sit);
+
+  const picked = [...new Set([...p.early, ...p.mid, ...p.late, ...p.situational])];
+  const effects = picked.map((id) => ctx.item(id)).filter((it) => it?.info?.effects.some((e) => e.startsWith('active')));
   if (effects.length) {
-    L.push('', 'ITEM ACTIVES (items in the lists above)');
-    for (const it of effects.slice(0, 15)) {
+    L.push('', 'ITEM ACTIVES');
+    for (const it of effects) {
       const act = it!.info!.effects.filter((e) => e.startsWith('active')).map((e) => cut(clean(e), 220)).join(' / ');
       L.push(`- ${it!.name}${it!.info!.cd ? ` (CD ${it!.info!.cd}s)` : ''}: ${act}`);
     }
@@ -161,17 +152,16 @@ export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
 }
 
 /**
- * Hash of what the text depends on — item and skill choices, not exact percentages — so a guide is
- * only rewritten when its recommendations could change.
+ * Hash of what the text depends on — the fixed picks, not exact percentages — so a guide is only
+ * rewritten when its recommendations change.
  */
-export function writeupInputHash(g: GuideData, lowSample: boolean): string {
-  // Only the choices the text is built on, as sets (a swap in popularity order is not a change): the
-  // main starting set, the top 3 items per phase, the max order and the popular talents.
+export function writeupInputHash(g: GuideData, lowSample: boolean, picks: Picks): string {
+  // Sets per phase: a swap in buy order is not a change.
   const set = (ids: number[]) => ids.toSorted((a, b) => a - b);
   const key = {
     v: WRITER_VERSION, lowSample,
     start: set(g.startingItems[0]?.items ?? []),
-    items: (['early', 'mid', 'late'] as const).map((s) => set(g.items[s].slice(0, 3).map((i) => i.itemId))),
+    items: [picks.early, picks.mid, picks.late, picks.situational].map(set), gem: picks.gem,
     max: g.skills.maxOrder.map((m) => m.abilityId),
     talents: popularTalents(g).map((t) => t.abilityId),
   };
@@ -204,32 +194,65 @@ export function popularTalents(g: GuideData) {
     .toSorted((a, b) => a.level - b.level);
 }
 
-/**
- * Makes the written guide match the data: drops items the model named that aren't allowed (roadmap: the
- * guide's item lists; situational: candidates per isSituationalItem; start: the starting sets), drops unknown abilities,
- * and replaces the talent picks with the popular ones (keeping the model's reason only when it wrote
- * about the same talent). Returns the cleaned writeup and what was dropped or corrected.
- */
-export function sanitizeWriteup(w: GuideWriteup, allowed: { start: Set<string>; roadmap: Set<string>; situational: Set<string>; abilities: Set<string> }, talents: { level: number; name: string }[]) {
-  const dropped: string[] = [];
-  const keep = (set: Set<string>) => (name: string) => (set.has(name) ? true : (dropped.push(name), false));
-  const road = keep(allowed.roadmap);
-  const byLevel = new Map(w.skills.talents.map((t) => [t.level, t]));
-  const fixedTalents = talents.map(({ level, name }) => {
-    const wrote = byLevel.get(level);
-    if (wrote && wrote.pick !== name) dropped.push(`talent ${level}: ${wrote.pick} → ${name}`);
-    return { level, pick: name, why: wrote?.pick === name ? wrote.why : '' };
-  });
-  const out: GuideWriteup = {
-    ...w,
-    items: {
-      start: { ...w.items.start, items: w.items.start.items.filter(keep(allowed.start)) },
-      early: w.items.early.filter((i) => road(i.item)),
-      mid: w.items.mid.filter((i) => road(i.item)),
-      late: w.items.late.filter((i) => road(i.item)),
-      situational: w.items.situational.filter((i) => keep(allowed.situational)(i.item)),
-    },
-    skills: { ...w.skills, maxOrder: w.skills.maxOrder.filter(keep(allowed.abilities)), talents: fixedTalents },
+/** Situational picks in display order: by share, then Gem of True Sight, then Divine Rapier. */
+function situationalOrder(p: Picks, ctx: Pick<WriterContext, 'item'>): (number | 'gem')[] {
+  const rapier = (id: number) => ctx.item(id)?.name === 'Divine Rapier';
+  return [...p.situational.filter((id) => !rapier(id)), ...(p.gem ? ['gem' as const] : []), ...p.situational.filter(rapier)];
+}
+
+/** The fixed parts of the written guide, as display names. */
+export function fixedGuide(g: GuideData, ctx: WriterContext): FixedGuide {
+  const name = (id: number) => ctx.item(id)?.name ?? `item ${id}`;
+  return {
+    start: (g.startingItems[0]?.items ?? []).map(name),
+    early: ctx.picks.early.map(name), mid: ctx.picks.mid.map(name), late: ctx.picks.late.map(name),
+    situational: situationalOrder(ctx.picks, ctx).map((id) => (id === 'gem' ? ctx.gemName : name(id))),
+    maxOrder: g.skills.maxOrder.map((m) => ctx.abilityName(m.abilityId)),
+    talents: popularTalents(g).map((t) => ({ level: t.level, name: ctx.abilityName(t.abilityId) })),
   };
-  return { writeup: out, dropped };
+}
+
+export interface FixedGuide {
+  start: string[];
+  early: string[]; mid: string[]; late: string[]; situational: string[];
+  maxOrder: string[];
+  talents: { level: number; name: string }[];
+}
+
+/**
+ * Builds the stored writeup from the fixed picks, attaching the model's text by item / talent name
+ * (falling back to the same position in its list). The model can't add, drop or reorder anything.
+ * Returns the writeup and what didn't line up (names the model changed, picks it left without text).
+ */
+export function applyPicks(w: GuideWriteup, f: FixedGuide) {
+  const issues: string[] = [];
+  const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9+%]/g, '');
+  // Talent reasons only by name: a reason written for the other option of a tier would be wrong.
+  const attach = <T extends Record<string, string>>(label: string, names: string[], wrote: T[], key: keyof T & string, text: keyof T & string, byPosition = true) =>
+    names.map((n, i) => {
+      const hit = wrote.find((x) => norm(x[key] ?? '') === norm(n)) ?? (byPosition && wrote.length === names.length ? wrote[i] : undefined);
+      if (hit && norm(hit[key] ?? '') !== norm(n)) issues.push(`${label}: ${hit[key]} → ${n}`);
+      const t = hit?.[text]?.trim() ?? '';
+      if (!t) issues.push(`${label}: no text for ${n}`);
+      return { name: n, text: t };
+    });
+  const items = (label: string, names: string[], wrote: { item: string; why: string }[]) =>
+    attach(label, names, wrote, 'item', 'why').map(({ name, text }) => ({ item: name, why: text }));
+  const out: GuideWriteup = {
+    summary: w.summary,
+    items: {
+      start: { items: f.start, note: w.items.start.note },
+      early: items('early', f.early, w.items.early),
+      mid: items('mid', f.mid, w.items.mid),
+      late: items('late', f.late, w.items.late),
+      situational: attach('situational', f.situational, w.items.situational, 'item', 'when').map(({ name, text }) => ({ item: name, when: text })),
+    },
+    skills: {
+      maxOrder: f.maxOrder,
+      talents: attach('talent', f.talents.map((t) => t.name), w.skills.talents.map((t) => ({ pick: t.pick, why: t.why })), 'pick', 'why', false)
+        .map((t, i) => ({ level: f.talents[i]!.level, pick: t.name, why: t.text })),
+    },
+    combos: w.combos,
+  };
+  return { writeup: out, issues };
 }

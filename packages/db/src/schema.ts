@@ -153,6 +153,9 @@ export const matches = pgTable('matches', {
   detailsFetchedAt: ts(),
   detailsAttempts: smallint().notNull().default(0),
   nextDetailsAt: ts(),
+  /** OpenDota purchase-log sample: when the match was looked up, and whether OpenDota had parsed it. */
+  odCheckedAt: ts(),
+  odParsed: boolean(),
   ingestedAt: ts().notNull().defaultNow(),
 }, (t) => [
   index().on(t.startTime),
@@ -191,6 +194,12 @@ export const matchPlayers = pgTable('match_players', {
   /** Item purchases in order (parsed matches only); purchaseTimes[i] is seconds from the horn. */
   purchaseItemIds: integer().array(),
   purchaseTimes: integer().array(),
+  /**
+   * The same from OpenDota's replay parse (sampled matches only). Complete, unlike STRATZ's list, which
+   * misses Bottle and items newer than STRATZ's item data (e.g. 7.42's Sabatons, Skypiercer).
+   */
+  odPurchaseItemIds: integer().array(),
+  odPurchaseTimes: integer().array(),
   /** Ability (or talent) chosen at hero level i+1, with the game time it was learned. */
   skillAbilityIds: integer().array(),
   skillTimes: integer().array(),
