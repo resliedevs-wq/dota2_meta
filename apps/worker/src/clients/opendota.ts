@@ -1,9 +1,15 @@
 import { HttpError, RateLimiter, sleep } from '../lib/rateLimit.ts';
 
-/** OpenDota free tier: 60/min, 3,000/day. Calls are spaced 1.5 s (40/min) to stay clear of the minute limit. */
+/**
+ * OpenDota free tier: 60/min plus a daily quota per IP (reported in x-rate-limit-remaining-day, resets at
+ * 00:00 UTC). Calls are spaced 1.5 s (40/min) to stay clear of the minute limit.
+ */
 export class OpenDotaClient {
   private limiter = new RateLimiter(1500);
   remainingDay = Infinity;
+
+  /** True once today's quota is spent: further calls only fail (and still count), so wait for the reset. */
+  get exhausted() { return this.remainingDay <= 0; }
 
   async get<T>(path: string): Promise<T> {
     for (let attempt = 0; ; attempt++) {

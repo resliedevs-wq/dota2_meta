@@ -32,7 +32,7 @@ services:
       DATABASE_URL: postgres://dota:dota@127.0.0.1:5432/dota_meta
       STRATZ_TOKEN_FILE: /run/secrets/stratz_token
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
-      OPENDOTA_DAILY_BUDGET: ${OPENDOTA_DAILY_BUDGET:-2000}
+      OPENDOTA_DAILY_BUDGET: ${OPENDOTA_DAILY_BUDGET:-800}
       RAW_KEEP_PATCHES: ${RAW_KEEP_PATCHES:-2}
       # Guide text: OpenAI-compatible gateway on the host (magpie), key restricted to the writer model.
       LLM_BASE_URL: ${LLM_BASE_URL:-http://127.0.0.1:3425/v1}

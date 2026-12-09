@@ -54,6 +54,7 @@ Combos
 - advanced: a higher-skill sequence using roadmap item actives, Aghanim's upgrades or an ability interaction; null when the hero has none worth teaching.
 
 Summary: 2–3 sentences: the role, power spikes, how the hero wins fights and games this patch. No filler, no talk about the data.
+Roles: name them (carry, mid, offlane, soft support, hard support); never use position numbers.
 
 Accuracy: state only mechanics present in the ability, item and upgrade descriptions given. If something is unclear, leave it out.`;
 

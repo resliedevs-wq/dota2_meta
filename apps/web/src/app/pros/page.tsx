@@ -66,7 +66,7 @@ export default async function ProsPage({ searchParams }: { searchParams: Promise
             Patch {patch} · {positionLabel(position)} · {totals.pros} verified pros{totals.leaderboard ? ` + EU top-100 players we’ve identified` : ''} · their EU Divine+ games vs everyone else’s
           </p>
         </div>
-        <Segmented options={POSITIONS.map((p) => ({ key: String(p.id), label: p.id === 0 ? 'All' : `${p.id} · ${p.label}` }))}
+        <Segmented options={POSITIONS.map((p) => ({ key: String(p.id), label: p.id === 0 ? 'All' : p.label }))}
           active={String(position)} href={(p) => `/pros${p !== '0' ? `?pos=${p}` : ''}`} />
       </div>
 

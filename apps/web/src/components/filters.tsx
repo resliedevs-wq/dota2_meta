@@ -24,7 +24,7 @@ export function Filters({ base, grp, position, positions = POSITIONS.map((p) => 
     <div className="flex flex-wrap gap-3">
       <Segmented options={RANK_GROUPS.map((g) => ({ key: g.id, label: g.label }))} active={grp} href={(g) => href(g, position)} />
       <Segmented
-        options={POSITIONS.filter((p) => positions.includes(p.id)).map((p) => ({ key: String(p.id), label: p.id === 0 ? 'All' : `${p.id} · ${p.label}` }))}
+        options={POSITIONS.filter((p) => positions.includes(p.id)).map((p) => ({ key: String(p.id), label: p.id === 0 ? 'All' : p.label }))}
         active={String(position)} href={(p) => href(grp, Number(p))} />
     </div>
   );

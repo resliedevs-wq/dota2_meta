@@ -1,12 +1,11 @@
 import type { GuideWriteup, WriteupCombo } from '@dm/shared';
-import { AbilityImg, ItemImg } from '@/components/icons';
+import { AbilityImg, ItemImg, TalentText } from '@/components/icons';
 
 type Icon = { kind: 'item' | 'ability'; name: string; img: string | null; dname: string | null };
 export interface WriteupProps {
   w: GuideWriteup;
-  model: string;
-  createdAt: Date;
-  sampleSize: number;
+  /** The hero's abilities (for talent icons). */
+  own: { img: string | null; dname: string | null; name: string }[];
   /** Display name → item / ability (the names the writer was given). */
   items: Map<string, Omit<Icon, 'kind'>>;
   abilities: Map<string, Omit<Icon, 'kind'>>;
@@ -71,15 +70,7 @@ export function Writeup(p: WriteupProps) {
   const maxIcons = w.skills.maxOrder.map((n) => ({ n, a: p.abilities.get(n) }));
   return (
     <section className="space-y-5 rounded-lg border border-line bg-panel p-4 sm:p-5">
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h2 className="text-xl font-semibold">How to play</h2>
-          <span className="text-xs text-muted">
-            Written by {p.model.split('/').pop()} from {p.sampleSize.toLocaleString('en')} games · {p.createdAt.toISOString().slice(0, 10)}
-          </span>
-        </div>
-        <p className="max-w-[75ch] leading-relaxed">{w.summary}</p>
-      </div>
+      <h2 className="text-xl font-semibold">How to play</h2>
 
       <div className="space-y-3">
         <h3 className="font-semibold">Item roadmap</h3>
@@ -130,7 +121,7 @@ export function Writeup(p: WriteupProps) {
               {w.skills.talents.toSorted((a, b) => a.level - b.level).map((t) => (
                 <li key={t.level} className="flex items-baseline gap-2 text-sm">
                   <span className="grid size-7 shrink-0 place-items-center rounded-full border border-line bg-bg text-xs font-semibold">{t.level}</span>
-                  <span><span className="font-medium">{t.pick}</span> <span className="text-xs text-muted">· {t.why}</span></span>
+                  <span className="leading-6"><span className="font-medium"><TalentText text={t.pick} abilities={p.own} /></span> <span className="text-xs text-muted">· {t.why}</span></span>
                 </li>
               ))}
             </ul>

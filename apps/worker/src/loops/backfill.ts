@@ -2,6 +2,7 @@ import { patches, pendingMatches, type Db } from '@dm/db';
 import { desc, eq, sql } from 'drizzle-orm';
 import type { OpenDotaClient } from '../clients/opendota.ts';
 import { discoverWindow } from '../lib/discovery.ts';
+import { discoveryReserve, msUntilQuotaReset } from '../lib/opendotaBudget.ts';
 import { getState, setState } from '../lib/state.ts';
 import type { LoopResult } from './runner.ts';
 
@@ -9,11 +10,9 @@ export const BACKFILL_KEY = 'backfill';
 const WINDOW_S = 3600;
 /** Keep unscreened history small; it is only screened with spare STRATZ budget. */
 const MAX_PENDING = 5_000;
-/** OpenDota calls kept back: live discovery needs ~6 an hour until the daily quota resets (UTC midnight). */
-const openDotaReserve = () => {
-  const hoursLeft = 24 - new Date().getUTCHours();
-  return hoursLeft * 6 + 100;
-};
+
+/** Hour windows the backfill still has to read (each is one OpenDota call). */
+export const backfillWindowsLeft = (s: BackfillState | undefined) => (!s || s.done ? 0 : Math.ceil((s.upper - s.from) / WINDOW_S));
 
 export interface BackfillState {
   fromVersion: string;
@@ -53,7 +52,9 @@ export function createBackfill(db: Db, od: OpenDotaClient) {
   return async (): Promise<LoopResult> => {
     const state = await getState<BackfillState>(db, BACKFILL_KEY);
     if (!state || state.done) return { sleepMs: 10 * 60_000 };
-    if (od.remainingDay <= openDotaReserve()) return { sleepMs: 30 * 60_000, counts: { waitOpenDota: 1 } };
+    if (od.exhausted) return { sleepMs: msUntilQuotaReset(), counts: { waitOpenDota: 1 } };
+    // OpenDota calls kept back for live discovery until the quota resets.
+    if (od.remainingDay <= discoveryReserve()) return { sleepMs: 30 * 60_000, counts: { waitOpenDota: 1 } };
     const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(pendingMatches).where(eq(pendingMatches.backfill, true));
     if (n >= MAX_PENDING) return { sleepMs: 2 * 60_000, counts: { waitScreen: 1 } };
 

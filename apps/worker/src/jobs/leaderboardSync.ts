@@ -3,10 +3,12 @@ import { IMMORTAL_RANK_TIER, STRICT_TOP1000, STRICT_TOP500, TOP_GROUP } from '@d
 import { and, asc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import type { OpenDotaClient } from '../clients/opendota.ts';
 import { HttpError } from '../lib/rateLimit.ts';
+import { backfillWindowsLeft, BACKFILL_KEY, type BackfillState } from '../loops/backfill.ts';
+import { discoveryReserve } from '../lib/opendotaBudget.ts';
 import { getState, setState } from '../lib/state.ts';
 
-/** Keep this many OpenDota calls per day for everything else (and for the user's own use). */
-const OPENDOTA_RESERVE = 300;
+/** Always keep at least this many OpenDota calls per day for everything else. */
+const MIN_RESERVE = 300;
 const PER_RUN = 300;
 const REFRESH_AFTER_DAYS = 7;
 const ACTIVE_WITHIN_DAYS = 14;
@@ -17,7 +19,9 @@ const RECOMPUTE_DAYS = 30;
  * then recomputes the Top-1000 flags of recent Immortal matches.
  */
 export async function leaderboardSync(db: Db, opendota: OpenDotaClient) {
-  const dailyBudget = Number(process.env.OPENDOTA_DAILY_BUDGET) || 2000;
+  const dailyBudget = Number(process.env.OPENDOTA_DAILY_BUDGET) || 800;
+  // Profile lookups come last: leave the rest of today's discovery calls and every backfill window.
+  const reserve = Math.max(MIN_RESERVE, discoveryReserve() + backfillWindowsLeft(await getState<BackfillState>(db, BACKFILL_KEY)));
   const today = new Date().toISOString().slice(0, 10);
   const usage = (await getState<{ day: string; used: number }>(db, 'opendota:usage')) ?? { day: today, used: 0 };
   if (usage.day !== today) Object.assign(usage, { day: today, used: 0 });
@@ -31,7 +35,7 @@ export async function leaderboardSync(db: Db, opendota: OpenDotaClient) {
 
   let checked = 0;
   for (const { accountId } of todo) {
-    if (opendota.remainingDay <= OPENDOTA_RESERVE) break;
+    if (opendota.remainingDay <= reserve) break;
     try {
       const p = await opendota.player(accountId);
       await db.update(players).set({

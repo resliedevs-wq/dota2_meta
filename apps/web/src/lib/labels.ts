@@ -2,14 +2,14 @@ import { RANK_GROUPS, type RankGroup } from '@dm/shared';
 
 export const POSITIONS = [
   { id: 0, short: 'All', label: 'All positions' },
-  { id: 1, short: 'Pos 1', label: 'Carry' },
-  { id: 2, short: 'Pos 2', label: 'Mid' },
-  { id: 3, short: 'Pos 3', label: 'Offlane' },
-  { id: 4, short: 'Pos 4', label: 'Soft support' },
-  { id: 5, short: 'Pos 5', label: 'Hard support' },
+  { id: 1, short: 'Carry', label: 'Carry' },
+  { id: 2, short: 'Mid', label: 'Mid' },
+  { id: 3, short: 'Offlane', label: 'Offlane' },
+  { id: 4, short: 'Soft sup.', label: 'Soft support' },
+  { id: 5, short: 'Hard sup.', label: 'Hard support' },
 ] as const;
 
-export const positionLabel = (p: number) => POSITIONS.find((x) => x.id === p)?.label ?? `Position ${p}`;
+export const positionLabel = (p: number) => POSITIONS.find((x) => x.id === p)?.label ?? 'Unknown role';
 
 export function parseGroup(v: string | string[] | undefined): RankGroup {
   return RANK_GROUPS.some((g) => g.id === v) ? (v as RankGroup) : 'divine_plus';

@@ -2,7 +2,7 @@ import { GUIDE_THRESHOLDS, type GuideData, type GuideItem, type GuidePair } from
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Filters } from '@/components/filters';
-import { AbilityImg, HeroImg, ItemImg } from '@/components/icons';
+import { AbilityImg, HeroImg, ItemImg, TalentText } from '@/components/icons';
 import { ItemCompare } from '@/components/charts/item-compare';
 import { cdn } from '@/lib/format';
 import { TrendCharts } from '@/components/charts/trend-charts';
@@ -79,8 +79,8 @@ export default async function HeroPage({ params, searchParams }: Props) {
           </section>
 
           {written ? (
-            <Writeup w={written.writeup} model={written.model} createdAt={written.createdAt} sampleSize={written.sampleSize}
-              items={byName([...itemsById.values()].filter((i) => !i.name.startsWith('recipe_')))} abilities={byName(ownAbilities)} />
+            <Writeup w={written.writeup}
+              items={byName([...itemsById.values()].filter((i) => !i.name.startsWith('recipe_')))} abilities={byName(ownAbilities)} own={ownAbilities} />
           ) : (
             <section className="rounded-lg border border-dashed border-line bg-panel p-4">
               <div className="text-xs uppercase tracking-wide text-muted">How to play</div>
@@ -89,7 +89,7 @@ export default async function HeroPage({ params, searchParams }: Props) {
           )}
 
           <ItemsSection g={g} items={itemsById} />
-          <SkillsSection g={g} abilities={abilities} />
+          <SkillsSection g={g} abilities={abilities} own={ownAbilities} />
           <PairsSection g={g} heroes={heroes} />
           {g.lane && <LaneSection lane={g.lane} heroes={heroes} />}
         </>
@@ -141,6 +141,7 @@ function byName<T extends { name: string; dname: string | null; img: string | nu
 }
 
 type ItemsById = Awaited<ReturnType<typeof itemMap>>;
+type OwnAbilities = Awaited<ReturnType<typeof heroAbilityList>>;
 type AbilitiesById = Awaited<ReturnType<typeof abilityMap>>;
 type HeroesById = Awaited<ReturnType<typeof heroMap>>;
 
@@ -213,7 +214,7 @@ function ItemRow({ it, items }: { it: GuideItem; items: ItemsById }) {
   );
 }
 
-function SkillsSection({ g, abilities }: { g: GuideData; abilities: AbilitiesById }) {
+function SkillsSection({ g, abilities, own }: { g: GuideData; abilities: AbilitiesById; own: OwnAbilities }) {
   const top = g.skills.top;
   const rowIds = [...new Set([...g.skills.maxOrder.map((m) => m.abilityId), ...(top?.build ?? []).filter((id) => !abilities.get(id)?.isTalent)])];
   const levels = Array.from({ length: 10 }, (_, i) => i + 1);
@@ -281,7 +282,7 @@ function SkillsSection({ g, abilities }: { g: GuideData; abilities: AbilitiesByI
               <div key={t.tier} className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs">
                 {[t.options[0], t.options[1]].map((o, side) => o ? (
                   <div key={o.abilityId} className={`rounded p-2 ${side === 0 ? 'order-1 text-right' : 'order-3'} ${o.pickRate >= 0.5 ? 'bg-accent/20 ring-1 ring-accent/50' : 'bg-panel-2'}`}>
-                    <div>{abilities.get(o.abilityId)?.dname ?? o.abilityId}</div>
+                    <div className="leading-6"><TalentText text={abilities.get(o.abilityId)?.dname ?? String(o.abilityId)} abilities={own} /></div>
                     <div className="mt-0.5 text-muted">{pct(o.pickRate, 0)} picked{o.games >= 10 ? <> · <span className={wrClass(o.winRate)}>{pct(o.winRate)}</span></> : null}</div>
                   </div>
                 ) : <div key={side} className={side === 0 ? 'order-1' : 'order-3'} />)}

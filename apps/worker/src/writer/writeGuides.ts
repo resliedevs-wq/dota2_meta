@@ -8,7 +8,7 @@ import { buildUserPrompt, sanitizeWriteup, SYSTEM_PROMPT, writeupInputHash, type
 const PER_RUN = Number(process.env.WRITEUP_PER_RUN) || 20;
 const DAILY_LIMIT = Number(process.env.WRITEUP_DAILY_LIMIT) || 300;
 const CONCURRENCY = Number(process.env.WRITEUP_CONCURRENCY) || 3;
-const POSITION_LABELS = ['All positions', 'Position 1 (safe lane carry)', 'Position 2 (mid)', 'Position 3 (offlane)', 'Position 4 (soft support)', 'Position 5 (hard support)'];
+const POSITION_LABELS = ['All roles', 'Carry (safe lane)', 'Mid', 'Offlane', 'Soft support', 'Hard support'];
 /** An existing writeup is replaced (when its data changed) only after this long. */
 const MIN_AGE_MS = 24 * 3600_000;
 
@@ -108,7 +108,7 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
         abilityName: (id) => abilityName.get(id) ?? `ability ${id}`,
         item: (id) => itemById.get(id),
         heroName: (id) => heroById.get(id)?.localizedName ?? `hero ${id}`,
-        positionLabel: POSITION_LABELS[g.position] ?? `Position ${g.position}`,
+        positionLabel: POSITION_LABELS[g.position] ?? 'Unknown role',
         groupLabel: RANK_GROUPS.find((r) => r.id === g.grp)?.label ?? g.grp,
         patchChanges: changes,
         lowSample,
@@ -116,7 +116,7 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
         positionMix: g.position !== 0 ? [] : allGuides
           .filter((o) => o.grp === g.grp && o.heroId === g.heroId && o.position > 0)
           .map((o) => o.data as GuideData).toSorted((a, b) => b.pickRate - a.pickRate)
-          .map((o) => `position ${o.position} ${Math.round(o.pickRate * 100)}%`),
+          .map((o) => `${POSITION_LABELS[o.position]!.toLowerCase()} ${Math.round(o.pickRate * 100)}%`),
         knownItems: new Set(listed.map((id) => itemById.get(id)?.name).filter((n): n is string => !!n)),
         knownAbilities: new Set(own.map((a) => a.dname!)),
       };

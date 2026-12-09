@@ -22,13 +22,13 @@ const ctx: WriterContext = {
   abilityName: (id) => names[id] ?? '?', heroName: (id) => names[id] ?? '?',
   item: (id) => (names[id] ? { name: names[id]!, cost: 100, info: id === 3 ? { effects: ['active Blink: Teleport.'], cd: 15, mana: null, notes: null } : null } : undefined),
   positionLabel: 'All positions', groupLabel: 'Divine+', patchChanges: ['7.42 Dismember: damage reduced'], lowSample: false,
-  upgrades: ["Aghanim's Scepter (upgrades Rot): more radius."], positionMix: ['position 4 55%'],
+  upgrades: ["Aghanim's Scepter (upgrades Rot): more radius."], positionMix: ['soft support 55%'],
 };
 
 describe('buildUserPrompt', () => {
   const text = buildUserPrompt(guide, ctx);
   it('names abilities, items, talents and pairs instead of ids', () => {
-    for (const s of ['1 Meat Hook, 2 Rot', 'Tranquil Boots — 60% of games', '+5 Armor 67%', 'Witch Doctor (+8.0)', 'Blink Dagger (CD 15s): active Blink', 'Positions played: position 4 55%', "Aghanim's Scepter (upgrades Rot)"]) {
+    for (const s of ['1 Meat Hook, 2 Rot', 'Tranquil Boots — 60% of games', '+5 Armor 67%', 'Witch Doctor (+8.0)', 'Blink Dagger (CD 15s): active Blink', 'Positions played: soft support 55%', "Aghanim's Scepter (upgrades Rot)"]) {
       expect(text).toContain(s);
     }
   });
