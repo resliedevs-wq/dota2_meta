@@ -52,6 +52,8 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
   const hasRoles = new Set(guideRows.filter((g) => g.position > 0).map((g) => `${g.grp}|${g.heroId}`));
   const todo = guideRows
     .filter((g) => hasConstants.has(g.heroId))
+    // No skill data yet (STRATZ didn't know a new hero's abilities at first): write it once there is.
+    .filter((g) => (g.data as GuideData).skills.maxOrder.length > 0)
     .filter((g) => g.position > 0 || !hasRoles.has(`${g.grp}|${g.heroId}`))
     .filter((g) => !only || only.some(([h, p]) => h === g.heroId && (p === undefined || p === g.position)))
     .map((g) => ({ g, hash: writeupInputHash(g.data as GuideData, g.lowSample, pickItems(g.data as GuideData, info)), prev: have.get(`${g.grp}|${g.heroId}|${g.position}`) }))
