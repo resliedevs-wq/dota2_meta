@@ -8,7 +8,15 @@ import type { LoopResult } from './runner.ts';
 
 const BATCH = 500; // 5 STRATZ calls
 const PER_CALL = 100;
-const MAX_ATTEMPTS = 6;
+/**
+ * A match STRATZ has no rank for is retried (every 15, 30, 45, then 60 min) until it is this old.
+ * STRATZ is usually ~20 min behind, but after a game update it ran ~3 h behind; the old rule
+ * (6 tries, ~3.75 h) then dropped ~13k matches in a day.
+ */
+const GIVE_UP_AFTER_MS = 24 * 3600_000;
+const retryDelayMs = (attempts: number) => Math.min(60, 15 * (attempts + 1)) * 60_000;
+/** A chunk with no rank at all means STRATZ is behind: stop this round instead of asking for the rest. */
+const BEHIND_SLEEP_MS = 10 * 60_000;
 /** Details are fetched a while after the game, once STRATZ has usually parsed the replay. */
 const DETAILS_DELAY_MS = 45 * 60_000;
 
@@ -22,17 +30,28 @@ export function createStratzScreen(db: Db, stratz: StratzClient, patches: PatchR
     const withBackfill = stratz.hasSpareBudget();
     const due = await db.select().from(pendingMatches)
       .where(and(lte(pendingMatches.nextScreenAt, new Date()), withBackfill ? undefined : eq(pendingMatches.backfill, false)))
-      .orderBy(asc(pendingMatches.backfill), asc(pendingMatches.nextScreenAt)).limit(BATCH);
+      .orderBy(asc(pendingMatches.backfill), asc(pendingMatches.endTime)).limit(BATCH);
     if (!due.length) return { sleepMs: 60_000 };
 
     const counts = { divine: 0, below: 0, retry: 0, dropped: 0 };
     const stats = new Map<string, number>();
-    const bump = (day: string, bucket: string) => stats.set(`${day}|${bucket}`, (stats.get(`${day}|${bucket}`) ?? 0) + 1);
+    const add = (day: string, bucket: string, n = 1) => stats.set(`${day}|${bucket}`, (stats.get(`${day}|${bucket}`) ?? 0) + n);
+    /**
+     * Re-queued matches (requeue-dropped) were already counted once, as screened or as dropped. Only a
+     * Divine+ one is known to have been dropped (it would be stored otherwise): move it from
+     * stratz_missing to its rank. Anything else is left as it was counted.
+     */
+    const bump = (day: string, bucket: string, p: { payload: unknown }, divine = false) => {
+      if (!(p.payload as { requeued?: boolean }).requeued) return add(day, bucket);
+      if (divine) { add(day, bucket); add(day, 'stratz_missing', -1); }
+    };
     const done: number[] = [];
+    let behind = false;
 
     for (let i = 0; i < due.length; i += PER_CALL) {
       const chunk = due.slice(i, i + PER_CALL);
       const res = await stratz.matches<{ id: number; actualRank: number | null }>(chunk.map((p) => p.id), 'id actualRank');
+      behind = chunk.length >= 20 && chunk.every((p) => res.get(p.id)?.actualRank == null);
 
       for (const p of chunk) {
         const m = p.payload as OdMatch;
@@ -40,21 +59,21 @@ export function createStratzScreen(db: Db, stratz: StratzClient, patches: PatchR
         const rank = res.get(p.id)?.actualRank ?? null;
 
         if (rank == null) {
-          if (p.screenAttempts + 1 >= MAX_ATTEMPTS) {
-            bump(day, res.get(p.id) ? 'no_rank' : 'stratz_missing');
+          if (Date.now() - p.endTime.getTime() > GIVE_UP_AFTER_MS) {
+            bump(day, res.get(p.id) ? 'no_rank' : 'stratz_missing', p);
             done.push(p.id);
             counts.dropped++;
           } else {
             await db.update(pendingMatches).set({
               screenAttempts: p.screenAttempts + 1,
-              nextScreenAt: new Date(Date.now() + 15 * 60_000 * (p.screenAttempts + 1)),
+              nextScreenAt: new Date(Date.now() + retryDelayMs(p.screenAttempts)),
             }).where(eq(pendingMatches.id, p.id));
             counts.retry++;
           }
           continue;
         }
 
-        bump(day, rank >= 80 ? 'rank_80' : `rank_${Math.floor(rank / 10)}x`);
+        bump(day, rank >= 80 ? 'rank_80' : `rank_${Math.floor(rank / 10)}x`, p, rank >= DIVINE_MIN_RANK_TIER);
         done.push(p.id);
         if (rank < DIVINE_MIN_RANK_TIER) { counts.below++; continue; }
 
@@ -67,6 +86,7 @@ export function createStratzScreen(db: Db, stratz: StratzClient, patches: PatchR
         }).onConflictDoNothing();
         counts.divine++;
       }
+      if (behind) break;
     }
     if (done.length) await db.delete(pendingMatches).where(inArray(pendingMatches.id, done));
 
@@ -75,6 +95,6 @@ export function createStratzScreen(db: Db, stratz: StratzClient, patches: PatchR
         .values([...stats].map(([k, n]) => { const [day, bucket] = k.split('|') as [string, string]; return { day, bucket, n }; }))
         .onConflictDoUpdate({ target: [dailyIngestStats.day, dailyIngestStats.bucket], set: { n: sql`${dailyIngestStats.n} + excluded.n` } });
     }
-    return { sleepMs: due.length < BATCH ? 30_000 : 0, counts };
+    return { sleepMs: behind ? BEHIND_SLEEP_MS : due.length < BATCH ? 30_000 : 0, counts: { ...counts, ...(behind ? { stratzBehind: 1 } : {}) } };
   };
 }

@@ -56,3 +56,37 @@ export async function discoverWindow(db: Db, od: OpenDotaClient, from: number, t
   for (let i = 0; i < queue.length; i += 1000) await db.insert(pendingMatches).values(queue.slice(i, i + 1000)).onConflictDoNothing();
   return { found: rows.length, queued: queue.length, newestStart: Math.max(...rows.map((r) => r.start_time)) };
 }
+
+/**
+ * Re-queues matches that were discovered but never stored, e.g. dropped while STRATZ was hours behind.
+ * Reads [from, to) again from OpenDota (one explorer call per hour) and queues every candidate that is
+ * neither stored nor pending. Below-Divine matches in the window are screened again too (they can't be
+ * told apart); `requeued` keeps them from being counted twice in daily_ingest_stats.
+ */
+export async function requeueDropped(db: Db, od: OpenDotaClient, from: number, to: number) {
+  const eu = await euClusters(db);
+  const int = (n: number) => Math.trunc(n);
+  let found = 0, queued = 0;
+  for (let lo = int(from); lo < to; lo += 3600) {
+    const rows = await od.explorer<OdMatch>(`
+      select match_id, match_seq_num, start_time, duration, radiant_win, cluster, avg_rank_tier
+      from public_matches
+      where start_time >= ${lo} and start_time < ${Math.min(lo + 3600, int(to))}
+        and lobby_type = ${RANKED_LOBBY_TYPE} and game_mode = ${RANKED_ALL_PICK_GAME_MODE}
+        and cluster in (${eu.map(int).join(',')})
+        and (avg_rank_tier >= ${CANDIDATE_MIN_AVG_RANK} or avg_rank_tier is null)`);
+    found += rows.length;
+    const ids = rows.map((r) => Number(r.match_id));
+    if (!ids.length) continue;
+    const stored = new Set((await db.select({ id: matches.id }).from(matches).where(inArray(matches.id, ids))).map((r) => r.id));
+    const pending = new Set((await db.select({ id: pendingMatches.id }).from(pendingMatches).where(inArray(pendingMatches.id, ids))).map((r) => r.id));
+    const queue = rows.filter((r) => !stored.has(Number(r.match_id)) && !pending.has(Number(r.match_id))).map((r) => ({
+      id: Number(r.match_id), endTime: new Date((r.start_time + r.duration) * 1000),
+      payload: { ...r, requeued: true }, backfill: false, nextScreenAt: new Date(),
+    }));
+    for (let i = 0; i < queue.length; i += 1000) await db.insert(pendingMatches).values(queue.slice(i, i + 1000)).onConflictDoNothing();
+    await db.insert(discoveredMatches).values(queue.map((q) => ({ id: q.id }))).onConflictDoNothing();
+    queued += queue.length;
+  }
+  return { found, queued };
+}

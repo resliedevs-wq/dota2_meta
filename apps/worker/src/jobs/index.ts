@@ -12,6 +12,7 @@ import { watchdog } from './watchdog.ts';
 import { writeGuides } from '../writer/writeGuides.ts';
 import { renderInfographics } from './renderInfographics.ts';
 import { startOdCatchup } from '../loops/odPurchases.ts';
+import { requeueDropped } from '../lib/discovery.ts';
 
 export interface JobContext {
   trigger: (name: string) => Promise<void>;
@@ -64,5 +65,15 @@ export const jobs: JobDef[] = [
   // Runs at startup (no cron): plans the history backfill once; later runs are no-ops.
   { name: 'backfill-plan', run: (db) => planBackfill(db) },
   // One-off paid OpenDota purchase-log catch-up: OD_CATCHUP_CALLS lookups (required).
+  {
+    // REQUEUE_FROM / REQUEUE_TO (ISO times): re-screen matches dropped in that window (e.g. STRATZ was hours behind).
+    name: 'requeue-dropped', manual: true,
+    run: (db, ctx) => {
+      const from = Date.parse(process.env.REQUEUE_FROM ?? '') / 1000;
+      const to = Date.parse(process.env.REQUEUE_TO ?? '') / 1000;
+      if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 3 * 86400) throw new Error('set REQUEUE_FROM and REQUEUE_TO (ISO, at most 3 days apart)');
+      return requeueDropped(db, ctx.services.opendota, from, to);
+    },
+  },
   { name: 'od-catchup', manual: true, run: (db) => startOdCatchup(db, Number(process.env.OD_CATCHUP_CALLS)) },
 ];
