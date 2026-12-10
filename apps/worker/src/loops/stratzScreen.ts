@@ -15,7 +15,7 @@ const PER_CALL = 100;
  */
 const GIVE_UP_AFTER_MS = 24 * 3600_000;
 const retryDelayMs = (attempts: number) => Math.min(60, 15 * (attempts + 1)) * 60_000;
-/** A chunk with no rank at all means STRATZ is behind: stop this round instead of asking for the rest. */
+/** A chunk of first tries with no rank at all means STRATZ is behind: stop this round instead of asking for the rest. */
 const BEHIND_SLEEP_MS = 10 * 60_000;
 /** Details are fetched a while after the game, once STRATZ has usually parsed the replay. */
 const DETAILS_DELAY_MS = 45 * 60_000;
@@ -51,7 +51,8 @@ export function createStratzScreen(db: Db, stratz: StratzClient, patches: PatchR
     for (let i = 0; i < due.length; i += PER_CALL) {
       const chunk = due.slice(i, i + PER_CALL);
       const res = await stratz.matches<{ id: number; actualRank: number | null }>(chunk.map((p) => p.id), 'id actualRank');
-      behind = chunk.length >= 20 && chunk.every((p) => res.get(p.id)?.actualRank == null);
+      // Only first tries count: old retries are often matches STRATZ never got, and would stall the queue.
+      behind = chunk.length >= 20 && chunk.every((p) => p.screenAttempts === 0 && res.get(p.id)?.actualRank == null);
 
       for (const p of chunk) {
         const m = p.payload as OdMatch;
