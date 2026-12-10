@@ -1,8 +1,8 @@
 import {
   abilities, aggCohortHero, aggCohortItem, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
-  aggHeroStartSet, aggHeroTalent, aggLaneMatchup, items, patches, type Db,
+  aggHeroSkillPath, aggHeroStartSet, aggHeroTalent, aggLaneMatchup, heroes, items, patches, type Db,
 } from '@dm/db';
-import { isCoreItem } from '@dm/shared';
+import { HERO_NOTES, isCoreItem, STANDARD_ORDER_POINTS } from '@dm/shared';
 import { desc, eq, sql, type SQL } from 'drizzle-orm';
 import { getState, setState } from '../lib/state.ts';
 
@@ -17,6 +17,18 @@ const MIN_DURATION_S = 10 * 60;
  */
 const ITEM_OD_MIN_MATCHES = Number(process.env.ITEM_OD_MIN_MATCHES) || 15000;
 export const ITEM_SOURCE_KEY = 'item-source';
+/**
+ * STRATZ's purchase list is broken for a hero on a day (e.g. a new hero its parser doesn't know: finished
+ * items missing) when most of its parsed games end holding 2+ core items the list doesn't have. Normal
+ * heroes stay under ~15% (items newer than STRATZ's data); Bex & Bogg's first days were ~94%.
+ */
+const STRATZ_ITEMS_MISSING = 2;
+const STRATZ_ITEMS_BAD_SHARE = 0.5;
+const STRATZ_ITEMS_MIN_GAMES = 20;
+/** Items that may end in the inventory without being bought (combined, dropped or picked up). */
+const NOT_ALWAYS_BOUGHT = new Set(['ward_dispenser', 'gem', 'rapier', 'aegis', 'cheese', 'refresher_shard', 'ultimate_scepter_2', 'aghanims_shard']);
+/** A skill order point is shown only when at least this many games followed the order up to it. */
+const PATH_MIN_GAMES = 10;
 export type ItemSources = Record<string, Record<string, { source: 'opendota' | 'stratz'; odMatches: number }>>;
 
 /** Each player row once for "all positions" (0) and once for its own position (when known). */
@@ -34,6 +46,15 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
   const list = patchesToBuild ?? (await patchesNeedingRebuild(db));
   const itemRows = await db.select({ id: items.id, name: items.name, qual: items.qual, cost: items.cost, components: items.components }).from(items);
   const coreIds = itemRows.filter(isCoreItem).map((i) => i.id);
+  const checkIds = itemRows.filter((i) => isCoreItem(i) && (i.cost ?? 0) >= 1000 && !NOT_ALWAYS_BOUGHT.has(i.name)).map((i) => i.id);
+  // Skill points in the shown order: the standard 17 (hero level 18) unless a hero note says otherwise.
+  const heroIdByName = new Map((await db.select({ id: heroes.id, name: heroes.name }).from(heroes)).map((h) => [h.name, h.id]));
+  const pointsFor = Object.entries(HERO_NOTES).filter(([n, note]) => note.orderPoints && heroIdByName.has(n))
+    .map(([n, note]) => [heroIdByName.get(n)!, note.orderPoints!] as const);
+  const maxPoints = Math.max(STANDARD_ORDER_POINTS, ...pointsFor.map(([, n]) => n));
+  const orderPoints = sql.raw(pointsFor.length
+    ? `case t.hero_id ${pointsFor.map(([id, n]) => `when ${Math.trunc(id)} then ${Math.trunc(n)}`).join(' ')} else ${STANDARD_ORDER_POINTS} end`
+    : String(STANDARD_ORDER_POINTS));
   const talentIds = (await db.select({ id: abilities.id }).from(abilities).where(eq(abilities.isTalent, true))).map((a) => a.id);
 
   const built: string[] = [];
@@ -65,7 +86,15 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         create temp table _p on commit drop as
         select g.grp, m.id as match_id, m.duration_s, m.is_parsed, (m.start_time at time zone 'UTC')::date as day,
           mp.slot, mp.account_id, mp.hero_id, mp.position, mp.is_radiant, mp.win, mp.lane_outcome,
-          mp.purchase_item_ids, mp.purchase_times, mp.skill_ability_ids,
+          mp.purchase_item_ids, mp.purchase_times,
+          -- STRATZ's skill order, or OpenDota's where STRATZ's is mostly missing (a hero STRATZ doesn't know
+          -- yet: its ability ids come as 0, which the import drops).
+          case when coalesce(cardinality(mp.skill_ability_ids), 0) < mp.level / 2 and cardinality(mp.od_skill_ability_ids) > 0
+            then mp.od_skill_ability_ids else mp.skill_ability_ids end as skill_ability_ids,
+          -- Core items held at the end that STRATZ's purchase list doesn't have (see STRATZ_ITEMS_*).
+          (select count(*) from unnest(mp.final_items) f
+            where f = any(${intArray(checkIds)}) and not (f = any(coalesce(mp.purchase_item_ids, '{}'))))::int as stratz_missing,
+          m.is_parsed as stratz_items_ok,
           -- Item timings and starting items: the group's source (see ITEM_OD_MIN_MATCHES); the STRATZ
           -- columns above stay for the pros comparison.
           case when g.grp = any(${odGrp}) then mp.od_purchase_item_ids else mp.purchase_item_ids end as item_ids,
@@ -83,9 +112,21 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         cross join lateral (values ('divine_plus'::text, m.divine_plus), ('top1000'::text, m.top1000)) as g(grp, ok)
         where g.ok and pa.major_version = ${patch} and not m.has_leaver and m.duration_s >= ${MIN_DURATION_S}`);
       await run(sql`create index on _p (match_id)`);
+      // Hero-days whose STRATZ purchase lists are broken: no purchase data rather than wrong data.
+      const bad = await run(sql`
+        with b as (
+          select hero_id, day from _p where is_parsed group by 1, 2
+          having count(*) >= ${STRATZ_ITEMS_MIN_GAMES} and avg((stratz_missing >= ${STRATZ_ITEMS_MISSING})::int) > ${STRATZ_ITEMS_BAD_SHARE}
+        )
+        update _p p set stratz_items_ok = false,
+          has_items = case when p.grp = any(${odGrp}) then p.has_items else false end
+        from b where p.hero_id = b.hero_id and p.day = b.day
+        returning p.hero_id, p.day`);
+      const badDays = [...new Set([...bad].map((r) => `${(r as { hero_id: number }).hero_id}@${String((r as { day: unknown }).day).slice(0, 10)}`))];
+      if (badDays.length) console.log(`[aggregate] ${patch}: STRATZ purchase lists broken, ignored for hero@day ${badDays.join(', ')}`);
       await run(sql`analyze _p`);
 
-      for (const t of [aggCohortHero, aggCohortItem, aggGroupTotals, aggGroupDaily, aggHero, aggHeroDaily, aggHeroDuration, aggHeroItem, aggHeroStartSet, aggHeroSkillBuild, aggHeroAbilityPoints, aggHeroTalent, aggHeroPair, aggLaneMatchup]) {
+      for (const t of [aggCohortHero, aggCohortItem, aggGroupTotals, aggGroupDaily, aggHero, aggHeroDaily, aggHeroDuration, aggHeroItem, aggHeroStartSet, aggHeroSkillBuild, aggHeroSkillPath, aggHeroAbilityPoints, aggHeroTalent, aggHeroPair, aggLaneMatchup]) {
         await tx.delete(t).where(eq(t.patch, patch));
       }
 
@@ -165,6 +206,39 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         from _p p ${POS} where cardinality(p.skill_ability_ids) >= 10
         group by 1, 2, 3, 4, 5 having count(*) >= 3`);
 
+      // The top build continued point by point (aggHeroSkillPath).
+      await run(sql`
+        create temp table _path on commit drop as
+        select distinct on (grp, hero_id, position) grp, hero_id, position, build, games, wins
+        from agg_hero_skill_build where patch = ${patch}
+        order by grp, hero_id, position, games desc, build`);
+      await run(sql`
+        create temp table _sk on commit drop as
+        select p.grp, p.hero_id, pos as position, p.skill_ability_ids as s, p.win
+        from _p p ${POS}
+        join _path t on t.grp = p.grp and t.hero_id = p.hero_id and t.position = pos
+        where p.skill_ability_ids[1:10] = t.build and cardinality(p.skill_ability_ids) > 10`);
+      for (let k = 11; k <= maxPoints; k++) {
+        await run(sql`
+          with c as (
+            select s.grp, s.hero_id, s.position, s.s[${k}] as a, count(*) as n, count(*) filter (where s.win) as w
+            from _sk s join _path t on t.grp = s.grp and t.hero_id = s.hero_id and t.position = s.position
+            where cardinality(t.build) = ${k - 1} and ${k} <= ${orderPoints}
+              and cardinality(s.s) >= ${k} and s.s[1:${k - 1}] = t.build
+            group by 1, 2, 3, 4
+          ), best as (
+            select distinct on (grp, hero_id, position) * from c order by grp, hero_id, position, n desc, a
+          )
+          update _path t set build = t.build || best.a, games = best.n, wins = best.w
+          from best where best.grp = t.grp and best.hero_id = t.hero_id and best.position = t.position and best.n >= ${PATH_MIN_GAMES}`);
+      }
+      await run(sql`
+        insert into agg_hero_skill_path (patch, grp, hero_id, position, build, games, wins, eligible)
+        select ${patch}, t.grp, t.hero_id, t.position, t.build, t.games, t.wins,
+          (select count(*) from _sk s where s.grp = t.grp and s.hero_id = t.hero_id and s.position = t.position
+            and cardinality(s.s) >= cardinality(t.build))
+        from _path t where cardinality(t.build) > 10`);
+
       await run(sql`
         insert into agg_hero_ability_points (patch, grp, hero_id, position, ability_id, avg_points_at12, games)
         with pl as (
@@ -197,7 +271,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         create temp table _c on commit drop as
         select case when b.account_id is null then 'divine_plus' else 'big_names' end as cohort, p.*
         from _p p left join big_names b on b.account_id = p.account_id
-        where p.grp = 'divine_plus' and p.is_parsed`);
+        where p.grp = 'divine_plus' and p.is_parsed and p.stratz_items_ok`);
 
       await run(sql`
         insert into agg_cohort_hero (patch, cohort, hero_id, position, games, wins, players)

@@ -24,11 +24,11 @@ interface State {
   /** One-off catch-up (job od-catchup): lookups left that may go past the daily cap, unpaced. */
   catchupLeft?: number;
 }
-interface OdMatch { players?: { hero_id: number; purchase_log?: { time: number; key: string }[] | null }[] }
+interface OdMatch { players?: { hero_id: number; purchase_log?: { time: number; key: string }[] | null; ability_upgrades_arr?: number[] | null }[] }
 
 /**
  * Samples Divine+ matches (that STRATZ has parsed, so positions are known) and stores OpenDota's purchase
- * log for them: STRATZ's purchase list misses Bottle and items newer than its item data (7.42's Sabatons,
+ * log (and skill order) for them: STRATZ's purchase list misses Bottle and items newer than its item data (7.42's Sabatons,
  * Skypiercer, …), OpenDota's replay parse has everything. Matches OpenDota hasn't parsed are skipped.
  * Calls: free ones while today's free quota has more left than discovery, the backfill and leaderboard
  * lookups still need; then up to PAID_DAILY paid ones. A catch-up (job od-catchup) uses paid calls only,
@@ -98,7 +98,11 @@ export function createOdPurchases(db: Db, od: OpenDotaClient) {
           return ok;
         });
         await db.update(matchPlayers)
-          .set({ odPurchaseItemIds: log.map((e) => itemIds.get(e.key)!), odPurchaseTimes: log.map((e) => Math.round(e.time)) })
+          .set({
+            odPurchaseItemIds: log.map((e) => itemIds.get(e.key)!), odPurchaseTimes: log.map((e) => Math.round(e.time)),
+            // The skill order too: a fallback where STRATZ's is missing (a hero it doesn't know yet).
+            ...(p.ability_upgrades_arr?.length ? { odSkillAbilityIds: p.ability_upgrades_arr.filter((id) => id > 0) } : {}),
+          })
           .where(and(eq(matchPlayers.matchId, matchId), eq(matchPlayers.heroId, p.hero_id)));
       }
       const ok = players.length >= 8; // a parsed match has a log for (nearly) every player

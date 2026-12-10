@@ -1,4 +1,4 @@
-import { GUIDE_THRESHOLDS, type GuideData, type GuideItem, type GuidePair } from '@dm/shared';
+import { GUIDE_THRESHOLDS, HERO_NOTES, milestonePoints, skillPointLevel, type GuideData, type GuideItem, type GuidePair, type HeroNote } from '@dm/shared';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Filters } from '@/components/filters';
@@ -34,7 +34,7 @@ export default async function HeroPage({ params, searchParams }: Props) {
   const g = guide?.data;
 
   const abilityIds = g ? [
-    ...(g.skills.top?.build ?? []), ...g.skills.alternatives.flatMap((b) => b.build),
+    ...(g.skills.path?.build ?? g.skills.top?.build ?? []), ...g.skills.alternatives.flatMap((b) => b.build),
     ...g.skills.maxOrder.map((m) => m.abilityId), ...g.skills.talents.flatMap((t) => t.options.map((o) => o.abilityId)),
   ] : [];
   const [changes, trend, patchMarks, comparison, written, ownAbilities] = await Promise.all([
@@ -88,7 +88,7 @@ export default async function HeroPage({ params, searchParams }: Props) {
           )}
 
           <ItemsSection g={g} items={itemsById} />
-          <SkillsSection g={g} abilities={abilities} own={ownAbilities} />
+          <SkillsSection g={g} abilities={abilities} own={ownAbilities} note={HERO_NOTES[hero.name] ?? null} />
           <PairsSection g={g} heroes={heroes} />
           {g.lane && <LaneSection lane={g.lane} heroes={heroes} />}
         </>
@@ -213,40 +213,60 @@ function ItemRow({ it, items }: { it: GuideItem; items: ItemsById }) {
   );
 }
 
-function SkillsSection({ g, abilities, own }: { g: GuideData; abilities: AbilitiesById; own: OwnAbilities }) {
+function SkillsSection({ g, abilities, own, note }: { g: GuideData; abilities: AbilitiesById; own: OwnAbilities; note: HeroNote | null }) {
   const top = g.skills.top;
-  const rowIds = [...new Set([...g.skills.maxOrder.map((m) => m.abilityId), ...(top?.build ?? []).filter((id) => !abilities.get(id)?.isTalent)])];
-  const levels = Array.from({ length: 10 }, (_, i) => i + 1);
+  const path = g.skills.path ?? null;
+  const order = path?.build ?? top?.build ?? [];
+  const rowIds = [...new Set([...g.skills.maxOrder.map((m) => m.abilityId), ...order.filter((id) => !abilities.get(id)?.isTalent)])];
+  const points = order.map((_, i) => i + 1);
+  // Hero level of each point, or the point number for heroes whose points don't follow the standard levels.
+  const label = (n: number) => skillPointLevel(n, note) ?? n;
+  const unit = skillPointLevel(1, note) ? 'levels' : 'skill points';
+  const marks = milestonePoints(order, note, (id) => abilities.get(id)?.name);
+  const markAt = new Map(marks.map((m) => [m.point, m.label]));
+  const cell = (n: number, on: boolean) =>
+    `size-7 rounded text-center text-xs tabular-nums ${on ? 'bg-accent font-semibold text-white' : 'bg-panel-2 text-transparent'} ${markAt.has(n) ? 'ring-2 ring-buff ring-offset-1 ring-offset-panel' : ''}`;
   return (
     <Section title="Skills">
       <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
-        <div className="space-y-3 rounded-lg border border-line bg-panel p-4">
+        <div className="min-w-0 space-y-3 rounded-lg border border-line bg-panel p-4">
+          {note?.skills && <p className="rounded border-l-2 border-accent bg-panel-2 px-3 py-2 text-sm">{note.skills}</p>}
           {top ? (
             <>
-              <div className="text-xs text-muted">Most common order, levels 1–10 · {pct(top.share, 0)} of games · <span className={wrClass(top.winRate)}>{pct(top.winRate)} win</span></div>
+              <div className="text-xs text-muted">
+                Most common order, {unit} 1–{label(order.length)} · {unit} 1–{label(10)} in {pct(top.share, 0)} of games · <span className={wrClass(top.winRate)}>{pct(top.winRate)} win</span>
+                {path && <> · after {unit === 'levels' ? 'level' : 'point'} {label(10)}, the most common next pick at each step ({pct(path.share, 0)} of games that got that far followed all of it)</>}
+              </div>
               <div className="overflow-x-auto">
                 <table className="border-separate border-spacing-1">
                   <tbody>
                     {rowIds.map((id) => (
                       <tr key={id}>
                         <td className="pr-2"><AbilityImg ability={abilities.get(id)} size="sm" /></td>
-                        {levels.map((lvl) => (
-                          <td key={lvl} className={`size-7 rounded text-center text-xs tabular-nums ${top.build[lvl - 1] === id ? 'bg-accent font-semibold text-white' : 'bg-panel-2 text-transparent'}`}>{lvl}</td>
-                        ))}
+                        {points.map((n) => <td key={n} title={markAt.get(n)} className={cell(n, order[n - 1] === id)}>{label(n)}</td>)}
                       </tr>
                     ))}
-                    {top.build.some((id) => abilities.get(id)?.isTalent) && (
+                    {order.some((id) => abilities.get(id)?.isTalent) && (
                       <tr>
                         <td className="pr-2 text-xs text-muted">Talent</td>
-                        {levels.map((lvl) => {
-                          const t = abilities.get(top.build[lvl - 1] ?? -1);
-                          return <td key={lvl} title={t?.isTalent ? t.dname ?? '' : ''} className={`size-7 rounded text-center text-xs ${t?.isTalent ? 'bg-accent font-semibold text-white' : 'bg-panel-2 text-transparent'}`}>{lvl}</td>;
+                        {points.map((n) => {
+                          const t = abilities.get(order[n - 1] ?? -1);
+                          return <td key={n} title={t?.isTalent ? t.dname ?? '' : ''} className={cell(n, !!t?.isTalent)}>{label(n)}</td>;
                         })}
                       </tr>
                     )}
                   </tbody>
                 </table>
               </div>
+              {marks.length > 0 && (
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                  {marks.map((m) => (
+                    <span key={m.label} className="flex items-center gap-1.5">
+                      <span className="inline-block size-3 rounded-sm ring-2 ring-buff" />{m.label} at {unit === 'levels' ? 'level' : 'skill point'} {label(m.point)}
+                    </span>
+                  ))}
+                </div>
+              )}
             </>
           ) : <p className="text-sm text-muted">No skill data yet</p>}
           {g.skills.maxOrder.length > 0 && (
@@ -274,6 +294,14 @@ function SkillsSection({ g, abilities, own }: { g: GuideData; abilities: Abiliti
           )}
         </div>
 
+        <div className="space-y-3">
+        {note?.upgrades?.length ? (
+          <div className="rounded-lg border border-line bg-panel p-4 text-sm">
+            <h3 className="mb-2 font-semibold">Aghanim&apos;s Scepter &amp; Shard</h3>
+            <ul className="list-disc space-y-1 pl-4">{note.upgrades.map((u) => <li key={u}>{u}</li>)}</ul>
+            {note.upgradeChoiceTracked === false && <p className="mt-2 text-xs text-muted">Which upgrade players pick isn&apos;t in the match data.</p>}
+          </div>
+        ) : null}
         <div className="rounded-lg border border-line bg-panel p-4">
           <h3 className="mb-3 font-semibold">Talents</h3>
           <div className="space-y-2">
@@ -289,6 +317,7 @@ function SkillsSection({ g, abilities, own }: { g: GuideData; abilities: Abiliti
               </div>
             ))}
           </div>
+        </div>
         </div>
       </div>
     </Section>

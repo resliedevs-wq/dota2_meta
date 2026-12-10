@@ -1,4 +1,4 @@
-import type { GuideData, GuideWriteup } from '@dm/shared';
+import { skillPointLevel, type GuideData, type GuideWriteup, type HeroNote } from '@dm/shared';
 import { createHash } from 'node:crypto';
 import type { Picks } from './picks.ts';
 
@@ -34,6 +34,8 @@ export interface WriterContext {
   lowSample: boolean;
   /** Aghanim's Scepter / Shard effects for this hero. */
   upgrades: string[];
+  /** Hand-written mechanics for this hero (HERO_NOTES), if any. */
+  heroNote?: HeroNote | null;
   /** Display name of Gem of True Sight. */
   gemName: string;
   /** All-positions guides: how the hero's games split by position, e.g. "position 4 55%". */
@@ -54,7 +56,7 @@ The items, skill order and talents are already chosen from match data. You expla
 
 Items (use item names exactly as written)
 - start: copy the starting items exactly. note: one short tip, e.g. a swap from the alternative sets, ≤ 12 words; empty if nothing useful.
-- early, mid, late: exactly the listed items in the listed order, each with why: its gameplay purpose for this hero, ≤ 12 words. Aghanim's Shard: what it does for this hero.
+- early, mid, late: exactly the listed items in the listed order, each with why: its gameplay purpose for this hero, ≤ 12 words. Aghanim's Shard: what it does for this hero. When HERO NOTES say Aghanim's Scepter or Shard is a choice, its why names the upgrade to pick for this role and the reason, ≤ 16 words.
 - situational: exactly the listed items, each with when: a concrete trigger (enemy heroes or damage type, lane state, game state), ≤ 14 words. Divine Rapier: a late game where one more hit of damage wins fights, high ground or a stalemate, and you can keep it safe. Gem of True Sight: invisible or illusion heroes.
 
 Skills
@@ -70,7 +72,7 @@ Combos
 Summary: 2–3 sentences: the role, power spikes, how the hero wins fights and games this patch. No filler, no talk about the data.
 Roles: name them (carry, mid, offlane, soft support, hard support); never use position numbers.
 
-Accuracy: state only mechanics present in the ability, item and upgrade descriptions given. If something is unclear, leave it out.`;
+Accuracy: state only mechanics present in the ability, item and upgrade descriptions and HERO NOTES given. HERO NOTES are verified for this patch: follow them, and keep the summary and combos consistent with them. If something is unclear, leave it out.`;
 
 /** The user message: everything the writer knows about this hero × position × rank group. */
 export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
@@ -90,10 +92,21 @@ export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
     L.push(`- ${a.name} — ${meta}: ${cut(clean(i.desc), 400)}${i.values.length ? ` [${i.values.join('; ')}]` : ''}`);
   }
   for (const u of ctx.upgrades) L.push(`- ${cut(clean(u), 400)}`);
+  const note = ctx.heroNote;
+  if (note?.skills || note?.upgrades?.length) {
+    L.push('', 'HERO NOTES (verified for this patch)');
+    if (note.skills) L.push(`- Skills: ${note.skills}`);
+    for (const u of note.upgrades ?? []) L.push(`- ${u}`);
+    if (note.upgrades?.length && note.upgradeChoiceTracked === false) L.push('- Which upgrade players pick is not in the match data: choose the one that fits this role and item build.');
+  }
 
   const s = g.skills;
   if (s.maxOrder.length) L.push('', `MAX ORDER (fixed): ${s.maxOrder.map((m) => ctx.abilityName(m.abilityId)).join(' > ')}`);
-  if (s.top) L.push(`Levels 1–10 (most common build): ${s.top.build.map((id) => ctx.abilityName(id)).join(', ')}`);
+  const order = s.path?.build ?? s.top?.build;
+  if (order) {
+    const unit = skillPointLevel(1, note) ? 'hero level' : 'skill point';
+    L.push(`Skill order (most common; ${unit}: pick): ${order.map((id, i) => `${skillPointLevel(i + 1, note) ?? i + 1} ${ctx.abilityName(id)}`).join(', ')}`);
+  }
   const talents = popularTalents(g);
   if (talents.length) {
     L.push('TALENTS — fixed picks (most picked per tier); the other option is shown for context');
@@ -155,7 +168,7 @@ export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
  * Hash of what the text depends on — the fixed picks, not exact percentages — so a guide is only
  * rewritten when its recommendations change.
  */
-export function writeupInputHash(g: GuideData, lowSample: boolean, picks: Picks): string {
+export function writeupInputHash(g: GuideData, lowSample: boolean, picks: Picks, heroNote?: HeroNote | null): string {
   // Sets per phase: a swap in buy order is not a change.
   const set = (ids: number[]) => ids.toSorted((a, b) => a - b);
   const key = {
@@ -164,6 +177,8 @@ export function writeupInputHash(g: GuideData, lowSample: boolean, picks: Picks)
     items: [picks.early, picks.mid, picks.late, picks.situational].map(set), gem: picks.gem,
     max: g.skills.maxOrder.map((m) => m.abilityId),
     talents: popularTalents(g).map((t) => t.abilityId),
+    // Only for heroes with a note, so adding one rewrites that hero's guides alone.
+    ...(heroNote ? { note: heroNote.version } : {}),
   };
   return createHash('sha1').update(JSON.stringify(key)).digest('hex').slice(0, 16);
 }

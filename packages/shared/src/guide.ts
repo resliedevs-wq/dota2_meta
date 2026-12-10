@@ -40,7 +40,14 @@ export interface GuideData {
   /** Games where the player ended holding a Gem of True Sight (bought or picked up); null when none. */
   gem?: { games: number; share: number; winRate: number } | null;
   skills: {
+    /** The most common order of the first 10 skill points. */
     top: GuideSkillBuild | null;
+    /**
+     * `top` continued past point 10: at each further point, the most common next pick among games that
+     * followed the order so far. games/share: games that followed all of it (share of those that got that
+     * many points). Missing in guides built before it existed.
+     */
+    path?: GuideSkillBuild | null;
     alternatives: GuideSkillBuild[];
     /** Basic abilities ordered by points at hero level 12 (first = maxed first). */
     maxOrder: { abilityId: number; avgPointsAt12: number }[];

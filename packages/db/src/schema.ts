@@ -203,6 +203,11 @@ export const matchPlayers = pgTable('match_players', {
   /** Ability (or talent) chosen at hero level i+1, with the game time it was learned. */
   skillAbilityIds: integer().array(),
   skillTimes: integer().array(),
+  /**
+   * The skill order from OpenDota (sampled matches only): a fallback for when STRATZ's is missing, e.g. a
+   * new hero whose abilities STRATZ reports as id 0 until it knows them.
+   */
+  odSkillAbilityIds: integer().array(),
 }, (t) => [
   primaryKey({ columns: [t.matchId, t.slot] }),
   index().on(t.heroId),
@@ -334,6 +339,19 @@ export const aggHeroSkillBuild = pgTable('agg_hero_skill_build', {
   games: integer().notNull(),
   wins: integer().notNull(),
 }, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.build] })]);
+
+/**
+ * The top skill build (levels 1–10) continued point by point: the most common next pick among games that
+ * followed it so far. games/wins: games that followed the whole order; eligible: games with that many points
+ * that followed the first 10.
+ */
+export const aggHeroSkillPath = pgTable('agg_hero_skill_path', {
+  ...aggKey,
+  build: integer().array().notNull(),
+  games: integer().notNull(),
+  wins: integer().notNull(),
+  eligible: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);
 
 /** Average points in each ability at hero level 12 (shows which ability is maxed first). */
 export const aggHeroAbilityPoints = pgTable('agg_hero_ability_points', {

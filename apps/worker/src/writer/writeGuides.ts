@@ -1,5 +1,5 @@
 import { abilities, guides, guideWriteups, heroAbilities, heroes, items, patchChanges, patches, type Db } from '@dm/db';
-import { type GuideData, type GuideWriteup, type HeroUpgrade, type HeroUpgrades, RANK_GROUPS, WRITEUP_JSON_SCHEMA } from '@dm/shared';
+import { type GuideData, type GuideWriteup, HERO_NOTES, type HeroUpgrade, type HeroUpgrades, RANK_GROUPS, WRITEUP_JSON_SCHEMA } from '@dm/shared';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { LlmClient } from '../clients/llm.ts';
 import { getState, setState } from '../lib/state.ts';
@@ -33,13 +33,15 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
   const budget = process.env.WRITEUP_FORCE === '1' ? PER_RUN : Math.min(PER_RUN, DAILY_LIMIT - st.count);
   if (budget <= 0) return { written: 0, reason: 'daily limit' };
 
-  const [guideRows, existing, itemRows, withAbilities] = await Promise.all([
+  const [guideRows, existing, itemRows, withAbilities, heroNames] = await Promise.all([
     db.select().from(guides).where(eq(guides.patch, patch)),
     db.select({ grp: guideWriteups.grp, heroId: guideWriteups.heroId, position: guideWriteups.position, inputHash: guideWriteups.inputHash, createdAt: guideWriteups.createdAt })
       .from(guideWriteups).where(eq(guideWriteups.patch, patch)),
     loadItemRows(db),
     db.selectDistinct({ heroId: heroAbilities.heroId }).from(heroAbilities),
+    db.select({ id: heroes.id, name: heroes.name }).from(heroes),
   ]);
+  const noteOf = new Map(heroNames.map((h) => [h.id, HERO_NOTES[h.name] ?? null]));
   const info = itemPickInfo(itemRows);
   // A hero without constants yet (brand-new, before any source has it) can't get a guide: skip, don't fail the run.
   const hasConstants = new Set(withAbilities.map((r) => r.heroId));
@@ -56,7 +58,7 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
     .filter((g) => (g.data as GuideData).skills.maxOrder.length > 0)
     .filter((g) => g.position > 0 || !hasRoles.has(`${g.grp}|${g.heroId}`))
     .filter((g) => !only || only.some(([h, p]) => h === g.heroId && (p === undefined || p === g.position)))
-    .map((g) => ({ g, hash: writeupInputHash(g.data as GuideData, g.lowSample, pickItems(g.data as GuideData, info)), prev: have.get(`${g.grp}|${g.heroId}|${g.position}`) }))
+    .map((g) => ({ g, hash: writeupInputHash(g.data as GuideData, g.lowSample, pickItems(g.data as GuideData, info), noteOf.get(g.heroId)), prev: have.get(`${g.grp}|${g.heroId}|${g.position}`) }))
     // WRITEUP_FORCE=1 (with WRITEUP_ONLY) rewrites unconditionally, e.g. to pilot a prompt change.
     .filter(({ hash, prev }) => !prev || process.env.WRITEUP_FORCE === '1' || (prev.inputHash !== hash && now - prev.createdAt.getTime() > MIN_AGE_MS))
     .sort((a, b) => Number(!!a.prev) - Number(!!b.prev) || b.g.sampleSize - a.g.sampleSize)
@@ -117,6 +119,7 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
     forGuide(g: GuideData, lowSample: boolean) {
       const h = heroById.get(g.heroId);
       if (!h) throw new Error(`hero ${g.heroId} missing from constants`);
+      const note = HERO_NOTES[h.name] ?? null;
       const own = abilRows.filter((a) => a.heroId === g.heroId && a.kind === 'ability' && a.dname && !a.name.startsWith('generic_hidden'))
         .sort((a, b) => a.sort - b.sort);
       const changes = changeRows.filter((c) => c.heroId === g.heroId).map((c) =>
@@ -131,7 +134,9 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
         groupLabel: RANK_GROUPS.find((r) => r.id === g.grp)?.label ?? g.grp,
         patchChanges: changes,
         lowSample,
-        upgrades: upgradeLines(h.upgrades as HeroUpgrades | null),
+        // A hero note's upgrade text replaces the standard one (e.g. Invoker's Scepter / Shard are a choice).
+        upgrades: note?.upgrades?.length ? [] : upgradeLines(h.upgrades as HeroUpgrades | null),
+        heroNote: note,
         positionMix: g.position !== 0 ? [] : allGuides
           .filter((o) => o.grp === g.grp && o.heroId === g.heroId && o.position > 0)
           .map((o) => o.data as GuideData).toSorted((a, b) => b.pickRate - a.pickRate)

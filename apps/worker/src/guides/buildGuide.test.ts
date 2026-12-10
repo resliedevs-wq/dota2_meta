@@ -84,3 +84,13 @@ describe('buildGuide', () => {
     expect(p.banRate).toBeNull();
   });
 });
+
+describe('skill path', () => {
+  it('continues the top build', () => {
+    const g = buildGuide(input({ skillPath: { build: [1, 2, 1, 3, 1, 1], games: 30, wins: 18, eligible: 60 } }));
+    expect(g.skills.path).toEqual({ build: [1, 2, 1, 3, 1, 1], games: 30, share: 0.5, winRate: 0.6 });
+  });
+  it('is dropped when it does not start with the top build', () => {
+    expect(buildGuide(input({ skillPath: { build: [2, 1, 1, 3, 1], games: 30, wins: 18, eligible: 60 } })).skills.path).toBeNull();
+  });
+});

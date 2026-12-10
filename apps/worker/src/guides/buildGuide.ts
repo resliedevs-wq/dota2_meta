@@ -22,6 +22,8 @@ export interface GuideInput {
   gemHeld?: { games: number; wins: number } | null;
   startSets: { items: number[]; games: number; wins: number }[];
   builds: { build: number[]; games: number; wins: number }[];
+  /** The top build continued past point 10 (aggHeroSkillPath); must start with the top build. */
+  skillPath?: { build: number[]; games: number; wins: number; eligible: number } | null;
   abilityPoints: { abilityId: number; avgPointsAt12: number }[];
   talents: { abilityId: number; games: number; wins: number }[];
   talentTiers: { abilityId: number; tier: number }[];
@@ -42,6 +44,10 @@ const TOP_N = 5;
 const LANE_TOP_N = 3;
 
 const rate = (a: number, b: number) => (b > 0 ? a / b : 0);
+const cmpArr = (a: number[], b: number[]) => {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
+  return a.length - b.length;
+};
 
 export function buildGuide(input: GuideInput): GuideData {
   const t = GUIDE_THRESHOLDS[input.grp];
@@ -66,6 +72,7 @@ export function buildGuide(input: GuideInput): GuideData {
     gem: input.gemHeld ? { games: input.gemHeld.games, share: rate(input.gemHeld.games, input.hero.games), winRate: rate(input.gemHeld.wins, input.gemHeld.games) } : null,
     skills: {
       top: topBuilds(input)[0] ?? null,
+      path: skillPath(input),
       alternatives: topBuilds(input).slice(1, 3),
       maxOrder: input.abilityPoints.filter((a) => a.avgPointsAt12 >= 0.2).toSorted((a, b) => b.avgPointsAt12 - a.avgPointsAt12),
       talents: talents(input),
@@ -115,8 +122,17 @@ function pickItems(input: GuideInput, heroWr: number): GuideData['items'] {
 }
 
 function topBuilds(input: GuideInput) {
-  return input.builds.toSorted((a, b) => b.games - a.games).slice(0, 3)
+  // Ties broken by the build itself, as the aggregate's skill path does.
+  return input.builds.toSorted((a, b) => b.games - a.games || cmpArr(a.build, b.build)).slice(0, 3)
     .map((b) => ({ build: b.build, games: b.games, share: rate(b.games, input.hero.games), winRate: rate(b.wins, b.games) }));
+}
+
+function skillPath(input: GuideInput): GuideData['skills']['path'] {
+  const top = topBuilds(input)[0];
+  const p = input.skillPath;
+  // Only as a continuation of the shown top build (a tie for the top could pick a different one).
+  if (!top || !p || p.build.length <= top.build.length || top.build.some((id, i) => p.build[i] !== id)) return null;
+  return { build: p.build, games: p.games, share: rate(p.games, p.eligible), winRate: rate(p.wins, p.games) };
 }
 
 function talents(input: GuideInput): GuideData['skills']['talents'] {

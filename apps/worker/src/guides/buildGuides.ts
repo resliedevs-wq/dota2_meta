@@ -1,6 +1,6 @@
 import {
   aggGroupTotals, aggHero, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
-  aggHeroStartSet, aggHeroTalent, aggLaneMatchup, guides, heroAbilities, type Db,
+  aggHeroSkillPath, aggHeroStartSet, aggHeroTalent, aggLaneMatchup, guides, heroAbilities, type Db,
 } from '@dm/db';
 import { GUIDE_THRESHOLDS, lowSampleThreshold, RANK_GROUPS, type RankGroup } from '@dm/shared';
 import { eq } from 'drizzle-orm';
@@ -22,13 +22,14 @@ function groupRows<T extends { grp: string; heroId: number; position: number }>(
 }
 
 export async function buildGuides(db: Db, patch: string) {
-  const [totals, heroRows, durations, itemRows, startSets, builds, points, talents, pairRows, laneRows, tiers] = await Promise.all([
+  const [totals, heroRows, durations, itemRows, startSets, builds, paths, points, talents, pairRows, laneRows, tiers] = await Promise.all([
     db.select().from(aggGroupTotals).where(eq(aggGroupTotals.patch, patch)),
     db.select().from(aggHero).where(eq(aggHero.patch, patch)),
     db.select().from(aggHeroDuration).where(eq(aggHeroDuration.patch, patch)),
     db.select().from(aggHeroItem).where(eq(aggHeroItem.patch, patch)),
     db.select().from(aggHeroStartSet).where(eq(aggHeroStartSet.patch, patch)),
     db.select().from(aggHeroSkillBuild).where(eq(aggHeroSkillBuild.patch, patch)),
+    db.select().from(aggHeroSkillPath).where(eq(aggHeroSkillPath.patch, patch)),
     db.select().from(aggHeroAbilityPoints).where(eq(aggHeroAbilityPoints.patch, patch)),
     db.select().from(aggHeroTalent).where(eq(aggHeroTalent.patch, patch)),
     db.select().from(aggHeroPair).where(eq(aggHeroPair.patch, patch)),
@@ -41,6 +42,7 @@ export async function buildGuides(db: Db, patch: string) {
   const byItem = groupRows(itemRows);
   const bySet = groupRows(startSets);
   const byBuild = groupRows(builds);
+  const pathByKey = new Map(paths.map((r) => [keyOf(r.grp, r.heroId, r.position), r]));
   const byPoints = groupRows(points);
   const byTalent = groupRows(talents);
   const byLane = groupRows(laneRows);
@@ -72,6 +74,7 @@ export async function buildGuides(db: Db, patch: string) {
         gemHeld: (byItem.get(k) ?? []).find((r) => r.slot === 'held') ?? null,
         startSets: bySet.get(k) ?? [],
         builds: byBuild.get(k) ?? [],
+        skillPath: pathByKey.get(k) ?? null,
         abilityPoints: byPoints.get(k) ?? [],
         talents: byTalent.get(k) ?? [],
         talentTiers: tiersByHero.get(r.heroId) ?? [],

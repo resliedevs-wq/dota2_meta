@@ -1,4 +1,4 @@
-import type { GuideData, GuideWriteup } from '@dm/shared';
+import { HERO_NOTES, type GuideData, type GuideWriteup } from '@dm/shared';
 import { describe, expect, it } from 'vitest';
 import type { Picks } from './picks.ts';
 import { applyPicks, buildUserPrompt, fixedGuide, isSituationalItem, popularTalents, writeupInputHash, type WriterContext } from './prompt.ts';
@@ -119,3 +119,25 @@ describe('applyPicks', () => {
     expect(out.issues).toEqual(['mid: Blink → Blink Dagger', "late: no text for Shiva's Guard", 'talent: no text for +5 Armor']);
   });
 });
+
+describe('hero notes', () => {
+  const note = HERO_NOTES.npc_dota_hero_invoker!;
+  it('go into the prompt, with the skill order labelled by skill point', () => {
+    const t = buildUserPrompt(guide, { ...ctx, heroNote: note });
+    expect(t).toContain('HERO NOTES (verified for this patch)');
+    expect(t).toContain('Forge Spirit');
+    expect(t).toContain('Skill order (most common; skill point: pick): 1 Meat Hook, 2 Rot');
+    expect(t).toContain('not in the match data');
+  });
+  it('label standard heroes by hero level, continuing past 10', () => {
+    const path = { build: [...guide.skills.top!.build, 11, 12, 13, 12, 90, 13, 12], games: 20, share: 0.4, winRate: 0.5 };
+    const t = buildUserPrompt({ ...guide, skills: { ...guide.skills, path } }, ctx);
+    expect(t).toContain('15 +5 Armor, 16 Dismember, 18 Meat Shield');
+  });
+  it('change the hash only for heroes that have one', () => {
+    const picks: Picks = { early: [1], mid: [3], late: [4], situational: [], shard: null, gem: false };
+    expect(writeupInputHash(guide, false, picks, null)).toBe(writeupInputHash(guide, false, picks));
+    expect(writeupInputHash(guide, false, picks, note)).not.toBe(writeupInputHash(guide, false, picks));
+  });
+});
+
