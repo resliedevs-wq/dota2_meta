@@ -69,3 +69,25 @@ describe('helpers', () => {
     expect(laneOutcomeFor(true, 'JUNGLE', { mid: 'TIE' })).toBeNull();
   });
 });
+
+describe('combatStats', () => {
+  it('maps STRATZ combat stats and drops unknown sources', async () => {
+    const { combatStats } = await import('./transform.ts');
+    const p = {
+      heroDamage: 25000, towerDamage: 400, heroHealing: 0,
+      stats: {
+        itemPurchases: null, heroDamagePerMinute: [0, 120, 800], killEvents: [{ time: 300 }, { time: 900 }],
+        heroDamageReport: {
+          dealtTotal: { physicalDamage: 4000, magicalDamage: 15000, pureDamage: 6000, stunCount: 60, stunDuration: 10400, disableCount: 0, disableDuration: 0, slowCount: 5, slowDuration: 900 },
+          dealtSourceAbility: [{ abilityId: 5466, count: 40, amount: 5600 }, { abilityId: 0, count: 3, amount: 10 }],
+          dealtSourceItem: [{ itemId: 1, count: 2, amount: 50 }],
+        },
+      },
+    } as unknown as Parameters<typeof combatStats>[0];
+    expect(combatStats(p)).toMatchObject({
+      heroDamage: 25000, dmgMagical: 15000, stunCount: 60, stunCs: 10400, slowCs: 900, heroDamagePerMin: [0, 120, 800],
+      abilityDmgIds: [5466], abilityDmgHits: [40], abilityDmg: [5600], itemDmgIds: [1], killTimes: [300, 900],
+    });
+    expect(combatStats(null)).toMatchObject({ heroDamage: null, abilityDmgIds: null, killTimes: null });
+  });
+});

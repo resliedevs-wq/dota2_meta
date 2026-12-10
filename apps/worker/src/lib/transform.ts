@@ -16,7 +16,10 @@ export const STRATZ_MATCH_FIELDS = `id parsedDateTime topLaneOutcome midLaneOutc
   players { playerSlot heroId isRadiant isVictory steamAccountId steamAccount { isAnonymous seasonRank }
     kills deaths assists numLastHits numDenies goldPerMinute experiencePerMinute networth level leaverStatus
     item0Id item1Id item2Id item3Id item4Id item5Id backpack0Id backpack1Id backpack2Id neutral0Id variant
-    position lane abilities { abilityId time } stats { itemPurchases { itemId time } } }`;
+    position lane abilities { abilityId time } heroDamage towerDamage heroHealing
+    stats { itemPurchases { itemId time } heroDamagePerMinute killEvents { time }
+      heroDamageReport { dealtTotal { physicalDamage magicalDamage pureDamage stunCount stunDuration disableCount disableDuration slowCount slowDuration }
+        dealtSourceAbility { abilityId count amount } dealtSourceItem { itemId count amount } } } }`;
 
 export interface StratzPlayer {
   playerSlot: number; heroId: number; isRadiant: boolean; isVictory: boolean;
@@ -27,7 +30,21 @@ export interface StratzPlayer {
   backpack0Id: number | null; backpack1Id: number | null; backpack2Id: number | null; neutral0Id: number | null; variant: number | null;
   position: string | null; lane: LaneEnum | null;
   abilities: { abilityId: number; time: number }[] | null;
-  stats: { itemPurchases: { itemId: number; time: number }[] | null } | null;
+  heroDamage?: number | null; towerDamage?: number | null; heroHealing?: number | null;
+  stats: {
+    itemPurchases: { itemId: number; time: number }[] | null;
+    heroDamagePerMinute?: number[] | null;
+    killEvents?: { time: number }[] | null;
+    heroDamageReport?: {
+      dealtTotal: {
+        physicalDamage: number | null; magicalDamage: number | null; pureDamage: number | null;
+        stunCount: number | null; stunDuration: number | null; disableCount: number | null; disableDuration: number | null;
+        slowCount: number | null; slowDuration: number | null;
+      } | null;
+      dealtSourceAbility: { abilityId: number; count: number; amount: number }[] | null;
+      dealtSourceItem: { itemId: number; count: number; amount: number }[] | null;
+    } | null;
+  } | null;
 }
 
 export interface StratzMatch {
@@ -73,6 +90,7 @@ export function stratzMatchToRows(d: StratzMatch) {
       purchaseTimes: purchases.length ? purchases.map((x) => x.time) : null,
       skillAbilityIds: skills.map((s) => s.abilityId),
       skillTimes: skills.map((s) => s.time),
+      ...combatStats(parsed ? p : null),
     };
   });
   const picksBans: PickBanRow[] = (d.pickBans ?? []).flatMap((pb, order) => {
@@ -80,6 +98,26 @@ export function stratzMatchToRows(d: StratzMatch) {
     return heroId ? [{ matchId: d.id, order, heroId, isPick: pb.isPick, isRadiant: pb.isRadiant }] : [];
   });
   return { players, picksBans, parsed, hasLeaver: players.some((p) => (p.leaverStatus ?? 0) > 1) };
+}
+
+/** STRATZ's combat stats for a parsed match's player; all null otherwise. */
+export function combatStats(p: StratzPlayer | null) {
+  const r = p?.stats?.heroDamageReport;
+  const t = r?.dealtTotal;
+  const abil = (r?.dealtSourceAbility ?? []).filter((a) => a.abilityId > 0);
+  const item = (r?.dealtSourceItem ?? []).filter((a) => a.itemId > 0);
+  const n = (x: number | null | undefined) => (x == null ? null : Math.round(x));
+  return {
+    heroDamage: n(p?.heroDamage), towerDamage: n(p?.towerDamage), heroHealing: n(p?.heroHealing),
+    dmgPhysical: n(t?.physicalDamage), dmgMagical: n(t?.magicalDamage), dmgPure: n(t?.pureDamage),
+    stunCount: n(t?.stunCount), stunCs: n(t?.stunDuration),
+    disableCount: n(t?.disableCount), disableCs: n(t?.disableDuration),
+    slowCount: n(t?.slowCount), slowCs: n(t?.slowDuration),
+    heroDamagePerMin: p?.stats?.heroDamagePerMinute?.map((x) => Math.round(x ?? 0)) ?? null,
+    abilityDmgIds: r ? abil.map((a) => a.abilityId) : null, abilityDmgHits: r ? abil.map((a) => a.count) : null, abilityDmg: r ? abil.map((a) => a.amount) : null,
+    itemDmgIds: r ? item.map((a) => a.itemId) : null, itemDmgHits: r ? item.map((a) => a.count) : null, itemDmg: r ? item.map((a) => a.amount) : null,
+    killTimes: p?.stats?.killEvents?.map((k) => k.time) ?? null,
+  };
 }
 
 export type LaneOutcomeEnum = 'TIE' | 'RADIANT_VICTORY' | 'RADIANT_STOMP' | 'DIRE_VICTORY' | 'DIRE_STOMP';

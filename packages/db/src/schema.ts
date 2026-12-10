@@ -208,6 +208,33 @@ export const matchPlayers = pgTable('match_players', {
    * new hero whose abilities STRATZ reports as id 0 until it knows them.
    */
   odSkillAbilityIds: integer().array(),
+  // Combat stats from STRATZ (parsed matches only; null for matches stored before they were collected).
+  heroDamage: integer(),
+  towerDamage: integer(),
+  heroHealing: integer(),
+  /** Damage to heroes by type. */
+  dmgPhysical: integer(),
+  dmgMagical: integer(),
+  dmgPure: integer(),
+  /** Disables applied to enemy heroes: count and total duration in 1/100 s (STRATZ's unit). */
+  stunCount: integer(),
+  stunCs: integer(),
+  /** Non-stun hard disables (STRATZ's "disable": e.g. hex, silence, cyclone, disarm). */
+  disableCount: integer(),
+  disableCs: integer(),
+  slowCount: integer(),
+  slowCs: integer(),
+  /** Damage to heroes in each game minute. */
+  heroDamagePerMin: integer().array(),
+  /** Damage to heroes by source ability / item: ids, hits and amounts at the same index. */
+  abilityDmgIds: integer().array(),
+  abilityDmgHits: integer().array(),
+  abilityDmg: integer().array(),
+  itemDmgIds: integer().array(),
+  itemDmgHits: integer().array(),
+  itemDmg: integer().array(),
+  /** Game time (s) of each hero kill. */
+  killTimes: integer().array(),
 }, (t) => [
   primaryKey({ columns: [t.matchId, t.slot] }),
   index().on(t.heroId),

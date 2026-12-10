@@ -15,7 +15,9 @@ const LIVE_WINDOW_MS = 12 * 3600_000;
 const PLAYER_UPDATE = Object.fromEntries(
   ['accountId', 'accountPublic', 'heroId', 'facetId', 'isRadiant', 'win', 'kills', 'deaths', 'assists', 'lastHits', 'denies', 'gpm', 'xpm',
     'netWorth', 'level', 'finalItems', 'backpack', 'neutralItem', 'leaverStatus', 'position', 'lane', 'laneOutcome',
-    'purchaseItemIds', 'purchaseTimes', 'skillAbilityIds', 'skillTimes']
+    'purchaseItemIds', 'purchaseTimes', 'skillAbilityIds', 'skillTimes',
+    'heroDamage', 'towerDamage', 'heroHealing', 'dmgPhysical', 'dmgMagical', 'dmgPure', 'stunCount', 'stunCs', 'disableCount', 'disableCs',
+    'slowCount', 'slowCs', 'heroDamagePerMin', 'abilityDmgIds', 'abilityDmgHits', 'abilityDmg', 'itemDmgIds', 'itemDmgHits', 'itemDmg', 'killTimes']
     .map((k) => [k, sql.raw(`excluded.${k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)}`)]),
 );
 
