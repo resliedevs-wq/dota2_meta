@@ -69,7 +69,7 @@ Combos
 - basic: the reliable 2–4 step sequence with the hero's own abilities (at most one roadmap item); null if the hero has no real combo (e.g. mostly passive or single-target heroes).
 - advanced: a higher-skill sequence using roadmap item actives, Aghanim's upgrades or an ability interaction; null when there is none worth teaching. Never invent a combo to fill the field: null is better than filler.
 
-Summary: 2–3 sentences: the role, power spikes, how the hero wins fights and games this patch. No filler, no talk about the data.
+Summary: 2–3 sentences: the role, power spikes, how the hero wins fights and games this patch. Use the ROLE PROFILE to frame the hero's job in fights (e.g. a high disabler rank: landing the disable matters more than damage), without quoting its numbers. No filler, no talk about the data.
 Roles: name them (carry, mid, offlane, soft support, hard support); never use position numbers.
 
 Accuracy: state only mechanics present in the ability, item and upgrade descriptions and HERO NOTES given. HERO NOTES are verified for this patch: follow them, and keep the summary and combos consistent with them. If something is unclear, leave it out.`;
@@ -83,6 +83,11 @@ export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
     (g.position ? ` · ${pct(g.pickRate)} of this hero's games are at this position` : ` · picked in ${pct(g.pickRate)} of matches`));
   if (ctx.positionMix.length) L.push(`Positions played: ${ctx.positionMix.join(', ')} — write for the main role.`);
   if (ctx.lowSample) L.push('SAMPLE: small — treat weak signals cautiously.');
+  if (g.profile) {
+    const p = g.profile;
+    L.push(`ROLE PROFILE (rank 0–100 among heroes in this role, from match stats): nuker ${p.nuker}, disabler ${p.disabler}, carry ${p.carry}` +
+      ` — per 10 min: ${Math.round(p.stats.abilityDamagePer10)} spell damage, ${p.stats.stunSPer10.toFixed(1)}s stuns, ${p.stats.disableSPer10.toFixed(1)}s other disables, ${Math.round(p.stats.towerDamagePer10)} building damage`);
+  }
 
   L.push('', 'ABILITIES (hero order)');
   for (const a of ctx.abilities) {

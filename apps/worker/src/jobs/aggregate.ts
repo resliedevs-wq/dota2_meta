@@ -1,8 +1,8 @@
 import {
   abilities, aggCohortHero, aggCohortItem, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
-  aggHeroSkillPath, aggHeroStartSet, aggHeroTalent, aggLaneMatchup, heroes, items, patches, type Db,
+  aggHeroProfile, aggHeroSkillPath, aggHeroStartSet, aggHeroTalent, aggLaneMatchup, heroes, items, patches, type Db,
 } from '@dm/db';
-import { HERO_NOTES, isCoreItem, STANDARD_ORDER_POINTS } from '@dm/shared';
+import { HERO_NOTES, isCoreItem, PROFILE, STANDARD_ORDER_POINTS } from '@dm/shared';
 import { desc, eq, sql, type SQL } from 'drizzle-orm';
 import { getState, setState } from '../lib/state.ts';
 
@@ -34,6 +34,12 @@ export type ItemSources = Record<string, Record<string, { source: 'opendota' | '
 /** Each player row once for "all positions" (0) and once for its own position (when known). */
 /** Pass an id list as one int[] parameter (drizzle would otherwise expand arrays into a value list). */
 const intArray = (ids: number[]) => sql`${`{${ids.map((n) => Math.trunc(n)).join(',')}}`}::int[]`;
+
+/** A short name for a query in the timing log: its target table. */
+function stepLabel(q: SQL): string {
+  const text = q.queryChunks.map((c) => (typeof c === 'object' && c && 'value' in c ? (c as { value: string[] }).value.join('') : ' ? ')).join('');
+  return text.match(/(?:insert into|create temp table|update|with)\s+(\w+)/i)?.[1] ?? text.trim().slice(0, 30);
+}
 
 const POS = sql.raw(`cross join lateral unnest(case when p.position is null then array[0] else array[0, p.position] end) as pos`);
 
@@ -79,8 +85,23 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
     const odGroups = Object.keys(sources).filter((g) => sources[g]!.source === 'opendota');
     const odGrp = sql`${`{${odGroups.join(',')}}`}::text[]`;
 
+    const steps: string[] = [];
     await db.transaction(async (tx) => {
-      const run = (q: SQL) => tx.execute(q);
+      // Big sorts and hashes (unnested purchase logs, pairs) stay in memory instead of spilling to disk.
+      await tx.execute(sql`set local work_mem = '512MB'`);
+      const run = async (q: SQL) => {
+        const t0 = Date.now();
+        const res = await tx.execute(q);
+        const s = (Date.now() - t0) / 1000;
+        if (s >= 10) steps.push(`${stepLabel(q)} ${s.toFixed(0)}s`);
+        return res;
+      };
+      // Id sets as indexed temp tables: `x = any(<long array>)` scanned the list for every unnested element.
+      for (const [name, ids] of [['_core', coreIds], ['_check', checkIds], ['_talent', talentIds]] as const) {
+        await run(sql.raw(`create temp table ${name} (id int primary key) on commit drop`));
+        await run(sql`insert into ${sql.raw(name)} select distinct unnest(${intArray([...ids])})`);
+        await run(sql.raw(`analyze ${name}`));
+      }
 
       await run(sql`
         create temp table _p on commit drop as
@@ -93,7 +114,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
             then mp.od_skill_ability_ids else mp.skill_ability_ids end as skill_ability_ids,
           -- Core items held at the end that STRATZ's purchase list doesn't have (see STRATZ_ITEMS_*).
           (select count(*) from unnest(mp.final_items) f
-            where f = any(${intArray(checkIds)}) and not (f = any(coalesce(mp.purchase_item_ids, '{}'))))::int as stratz_missing,
+            where f in (select id from _check) and not (f = any(coalesce(mp.purchase_item_ids, '{}'))))::int as stratz_missing,
           m.is_parsed as stratz_items_ok,
           -- Item timings and starting items: the group's source (see ITEM_OD_MIN_MATCHES); the STRATZ
           -- columns above stay for the pros comparison.
@@ -101,6 +122,9 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
           case when g.grp = any(${odGrp}) then mp.od_purchase_times else mp.purchase_times end as item_times,
           case when g.grp = any(${odGrp}) then coalesce(m.od_parsed, false) and mp.od_purchase_item_ids is not null else m.is_parsed end as has_items,
           mp.final_items || coalesce(mp.backpack, '{}') as end_items,
+          mp.kills, mp.deaths, mp.assists, mp.hero_damage, mp.tower_damage, mp.stun_count, mp.stun_cs, mp.disable_cs, mp.slow_cs,
+          (select sum(x) from unnest(mp.ability_dmg) x) as ability_damage,
+          (select max(x) from unnest(mp.hero_damage_per_min) x) as peak_minute_damage,
           case mp.lane
             when 'MID_LANE' then 'mid'
             when 'SAFE_LANE' then case when mp.is_radiant then 'bot' else 'top' end
@@ -126,7 +150,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
       if (badDays.length) console.log(`[aggregate] ${patch}: STRATZ purchase lists broken, ignored for hero@day ${badDays.join(', ')}`);
       await run(sql`analyze _p`);
 
-      for (const t of [aggCohortHero, aggCohortItem, aggGroupTotals, aggGroupDaily, aggHero, aggHeroDaily, aggHeroDuration, aggHeroItem, aggHeroStartSet, aggHeroSkillBuild, aggHeroSkillPath, aggHeroAbilityPoints, aggHeroTalent, aggHeroPair, aggLaneMatchup]) {
+      for (const t of [aggCohortHero, aggCohortItem, aggGroupTotals, aggGroupDaily, aggHero, aggHeroDaily, aggHeroDuration, aggHeroItem, aggHeroStartSet, aggHeroSkillBuild, aggHeroSkillPath, aggHeroAbilityPoints, aggHeroProfile, aggHeroTalent, aggHeroPair, aggLaneMatchup]) {
         await tx.delete(t).where(eq(t.patch, patch));
       }
 
@@ -175,7 +199,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
           select p.grp, p.hero_id, pos, p.match_id, p.slot, p.win, u.item, min(u.t) as t
           from _p p ${POS}
           cross join lateral unnest(p.item_ids, p.item_times) as u(item, t)
-          where p.has_items and u.t > 0 and u.item = any(${intArray(coreIds)})
+          where p.has_items and u.t > 0 and u.item in (select id from _core)
           group by 1, 2, 3, 4, 5, 6, 7
         ) firsts
         group by 1, 2, 3, 4, 5, 6 having count(*) >= 3`);
@@ -218,25 +242,33 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         from _p p ${POS}
         join _path t on t.grp = p.grp and t.hero_id = p.hero_id and t.position = pos
         where p.skill_ability_ids[1:10] = t.build and cardinality(p.skill_ability_ids) > 10`);
+      // Games per key by number of skill points, for the share of games that got that far.
+      await run(sql`
+        create temp table _skn on commit drop as
+        select grp, hero_id, position, cardinality(s) as points, count(*) as n from _sk group by 1, 2, 3, 4`);
+      // Each step: the most common next pick among the rows still on the path, then drop the rows that left it.
       for (let k = 11; k <= maxPoints; k++) {
         await run(sql`
           with c as (
             select s.grp, s.hero_id, s.position, s.s[${k}] as a, count(*) as n, count(*) filter (where s.win) as w
             from _sk s join _path t on t.grp = s.grp and t.hero_id = s.hero_id and t.position = s.position
-            where cardinality(t.build) = ${k - 1} and ${k} <= ${orderPoints}
-              and cardinality(s.s) >= ${k} and s.s[1:${k - 1}] = t.build
+            where cardinality(t.build) = ${k - 1} and ${k} <= ${orderPoints} and cardinality(s.s) >= ${k}
             group by 1, 2, 3, 4
           ), best as (
             select distinct on (grp, hero_id, position) * from c order by grp, hero_id, position, n desc, a
           )
           update _path t set build = t.build || best.a, games = best.n, wins = best.w
           from best where best.grp = t.grp and best.hero_id = t.hero_id and best.position = t.position and best.n >= ${PATH_MIN_GAMES}`);
+        await run(sql`
+          delete from _sk s using _path t
+          where t.grp = s.grp and t.hero_id = s.hero_id and t.position = s.position
+            and (cardinality(t.build) < ${k} or s.s[${k}] is distinct from t.build[${k}])`);
       }
       await run(sql`
         insert into agg_hero_skill_path (patch, grp, hero_id, position, build, games, wins, eligible)
         select ${patch}, t.grp, t.hero_id, t.position, t.build, t.games, t.wins,
-          (select count(*) from _sk s where s.grp = t.grp and s.hero_id = t.hero_id and s.position = t.position
-            and cardinality(s.s) >= cardinality(t.build))
+          (select coalesce(sum(n), 0) from _skn s where s.grp = t.grp and s.hero_id = t.hero_id and s.position = t.position
+            and s.points >= cardinality(t.build))
         from _path t where cardinality(t.build) > 10`);
 
       await run(sql`
@@ -248,14 +280,14 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         select ${patch}, pl.grp, pl.hero_id, pl.pos, a, (count(*)::real / n.n), n.n
         from pl cross join lateral unnest(pl.s) as a
         join n on n.grp = pl.grp and n.hero_id = pl.hero_id and n.pos = pl.pos
-        where not (a = any(${intArray(talentIds)}))
+        where not exists (select 1 from _talent tl where tl.id = a)
         group by pl.grp, pl.hero_id, pl.pos, a, n.n`);
 
       await run(sql`
         insert into agg_hero_talent (patch, grp, hero_id, position, ability_id, games, wins)
         select ${patch}, grp, hero_id, pos, a, count(*), count(*) filter (where win)
         from _p p ${POS} cross join lateral unnest(p.skill_ability_ids) as a
-        where a = any(${intArray(talentIds)})
+        where a in (select id from _talent)
         group by 1, 2, 3, 4, 5`);
 
       await run(sql`
@@ -265,6 +297,19 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
           count(*), count(*) filter (where a.win)
         from _p a join _p b on b.match_id = a.match_id and b.grp = a.grp and b.slot <> a.slot
         group by 1, 2, 3, 4, 5`);
+
+      // Role profiles: combat stat sums per hero and position (games that have them).
+      await run(sql`
+        insert into agg_hero_profile (patch, grp, hero_id, position, games, minutes, kills, deaths, assists,
+          hero_damage, tower_damage, ability_damage, spell_burst, stun_s, short_stun_s, disable_s, slow_s)
+        select ${patch}, grp, hero_id, pos, count(*), sum(duration_s) / 60.0, sum(kills), sum(deaths), sum(assists),
+          sum(hero_damage), sum(coalesce(tower_damage, 0)), sum(coalesce(ability_damage, 0)),
+          coalesce(sum(coalesce(peak_minute_damage, 0) * coalesce(ability_damage, 0)::float8 / hero_damage) filter (where hero_damage > 0), 0),
+          sum(coalesce(stun_cs, 0)) / 100.0,
+          coalesce(sum(stun_cs) filter (where stun_count > 0 and stun_cs::float8 / stun_count < ${PROFILE.disabler.shortStunS * 100}), 0) / 100.0,
+          sum(coalesce(disable_cs, 0)) / 100.0, sum(coalesce(slow_cs, 0)) / 100.0
+        from _p p ${POS} where p.hero_damage is not null
+        group by 1, 2, 3, 4`);
 
       // Big names vs the rest of Divine+ (parsed games only, so both cohorts have purchase data).
       await run(sql`
@@ -285,7 +330,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
           select p.cohort, p.hero_id, pos, p.match_id, p.slot, u.item, min(u.t) as t
           from _c p ${POS}
           cross join lateral unnest(p.purchase_item_ids, p.purchase_times) as u(item, t)
-          where u.t > 0 and u.item = any(${intArray(coreIds)})
+          where u.t > 0 and u.item in (select id from _core)
           group by 1, 2, 3, 4, 5, 6
         ) firsts
         group by 1, 2, 3, 4, 5`);
@@ -303,7 +348,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
     });
     await setState(db, ITEM_SOURCE_KEY, { ...((await getState<ItemSources>(db, ITEM_SOURCE_KEY)) ?? {}), [patch]: sources });
     console.log(`[aggregate] ${patch} items: ${Object.entries(sources).map(([g, s]) => `${g} ${s.source} (${s.odMatches} OpenDota matches)`).join(', ')}`);
-    console.log(`[aggregate] ${patch} rebuilt in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    console.log(`[aggregate] ${patch} rebuilt in ${((Date.now() - started) / 1000).toFixed(1)}s${steps.length ? ` (slow steps: ${steps.join(', ')})` : ''}`);
     built.push(patch);
   }
   return built;

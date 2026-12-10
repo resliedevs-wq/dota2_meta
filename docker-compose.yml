@@ -7,6 +7,9 @@ services:
   db:
     image: postgres:17
     restart: unless-stopped
+    # Defaults (128MB buffers, 4MB work_mem, 8MB temp_buffers) made the aggregation spill everything to
+    # disk: it builds multi-million-row temp tables. Sized for a 15GB host shared with other services.
+    command: [postgres, -c, shared_buffers=2GB, -c, effective_cache_size=6GB, -c, work_mem=64MB, -c, maintenance_work_mem=512MB, -c, temp_buffers=1GB]
     logging: *logging
     environment:
       POSTGRES_USER: dota

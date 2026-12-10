@@ -1,0 +1,20 @@
+CREATE TABLE "agg_hero_profile" (
+	"patch" text NOT NULL,
+	"grp" text NOT NULL,
+	"hero_id" smallint NOT NULL,
+	"position" smallint NOT NULL,
+	"games" integer NOT NULL,
+	"minutes" double precision NOT NULL,
+	"kills" integer NOT NULL,
+	"deaths" integer NOT NULL,
+	"assists" integer NOT NULL,
+	"hero_damage" double precision NOT NULL,
+	"tower_damage" double precision NOT NULL,
+	"ability_damage" double precision NOT NULL,
+	"spell_burst" double precision NOT NULL,
+	"stun_s" double precision NOT NULL,
+	"short_stun_s" double precision NOT NULL,
+	"disable_s" double precision NOT NULL,
+	"slow_s" double precision NOT NULL,
+	CONSTRAINT "agg_hero_profile_patch_grp_hero_id_position_pk" PRIMARY KEY("patch","grp","hero_id","position")
+);

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, serial, smallint, text, timestamp,
+  bigint, boolean, customType, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, real, serial, smallint, text, timestamp,
 } from 'drizzle-orm/pg-core';
 
 // Column names are camelCase in TS and snake_case in Postgres (see `casing` in client.ts / drizzle.config.ts).
@@ -378,6 +378,26 @@ export const aggHeroSkillPath = pgTable('agg_hero_skill_path', {
   games: integer().notNull(),
   wins: integer().notNull(),
   eligible: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);
+
+/** Sums of STRATZ combat stats per hero and position (games with them only), for role profiles. */
+export const aggHeroProfile = pgTable('agg_hero_profile', {
+  ...aggKey,
+  games: integer().notNull(),
+  minutes: doublePrecision().notNull(),
+  kills: integer().notNull(),
+  deaths: integer().notNull(),
+  assists: integer().notNull(),
+  heroDamage: doublePrecision().notNull(),
+  towerDamage: doublePrecision().notNull(),
+  abilityDamage: doublePrecision().notNull(),
+  /** Sum over games of: best minute of hero damage × share of the game's hero damage from abilities. */
+  spellBurst: doublePrecision().notNull(),
+  stunS: doublePrecision().notNull(),
+  /** Stun seconds from games whose stuns averaged under PROFILE.disabler.shortStunS (part of stunS). */
+  shortStunS: doublePrecision().notNull(),
+  disableS: doublePrecision().notNull(),
+  slowS: doublePrecision().notNull(),
 }, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);
 
 /** Average points in each ability at hero level 12 (shows which ability is maxed first). */

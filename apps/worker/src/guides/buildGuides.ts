@@ -1,10 +1,11 @@
 import {
   aggGroupTotals, aggHero, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
-  aggHeroSkillPath, aggHeroStartSet, aggHeroTalent, aggLaneMatchup, guides, heroAbilities, type Db,
+  aggHeroProfile, aggHeroSkillPath, aggHeroStartSet, aggHeroTalent, aggLaneMatchup, guides, heroAbilities, type Db,
 } from '@dm/db';
 import { GUIDE_THRESHOLDS, lowSampleThreshold, RANK_GROUPS, type RankGroup } from '@dm/shared';
 import { eq } from 'drizzle-orm';
 import { buildGuide, type GuideInput, type HeroRow } from './buildGuide.ts';
+import { computeProfiles } from './profiles.ts';
 
 /** Positions get their own guide when at least this share of the hero's games are played there. */
 const MIN_POSITION_SHARE = 0.1;
@@ -22,7 +23,8 @@ function groupRows<T extends { grp: string; heroId: number; position: number }>(
 }
 
 export async function buildGuides(db: Db, patch: string) {
-  const [totals, heroRows, durations, itemRows, startSets, builds, paths, points, talents, pairRows, laneRows, tiers] = await Promise.all([
+  const [profileRows, totals, heroRows, durations, itemRows, startSets, builds, paths, points, talents, pairRows, laneRows, tiers] = await Promise.all([
+    db.select().from(aggHeroProfile).where(eq(aggHeroProfile.patch, patch)),
     db.select().from(aggGroupTotals).where(eq(aggGroupTotals.patch, patch)),
     db.select().from(aggHero).where(eq(aggHero.patch, patch)),
     db.select().from(aggHeroDuration).where(eq(aggHeroDuration.patch, patch)),
@@ -37,6 +39,7 @@ export async function buildGuides(db: Db, patch: string) {
     db.select({ heroId: heroAbilities.heroId, abilityId: heroAbilities.abilityId, tier: heroAbilities.talentTier }).from(heroAbilities).where(eq(heroAbilities.kind, 'talent')),
   ]);
 
+  const profiles = computeProfiles(profileRows);
   const hero = new Map(heroRows.map((r) => [keyOf(r.grp, r.heroId, r.position), r]));
   const byDur = groupRows(durations);
   const byItem = groupRows(itemRows);
@@ -84,7 +87,7 @@ export async function buildGuides(db: Db, patch: string) {
       };
       out.push({
         patch, grp, heroId: r.heroId, position: r.position,
-        sampleSize: r.games, lowSample: r.games < lowSample, data: buildGuide(input), summary: null,
+        sampleSize: r.games, lowSample: r.games < lowSample, data: { ...buildGuide(input), profile: profiles.get(k) ?? null }, summary: null,
       });
     }
   }

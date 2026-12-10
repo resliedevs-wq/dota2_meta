@@ -1,4 +1,5 @@
 /** Shape of `guides.data` — produced by the worker's guide builder, rendered by the website. */
+import type { GuideProfile } from './profile.ts';
 import type { RankGroup } from './rankGroups.ts';
 
 export const GUIDE_VERSION = 1;
@@ -56,6 +57,8 @@ export interface GuideData {
   allies: { best: GuidePair[]; worst: GuidePair[] };
   enemies: { best: GuidePair[]; worst: GuidePair[] };
   lane: { games: number; laneScore: number; drawRate: number; easiest: GuideLaneOpponent[]; hardest: GuideLaneOpponent[] } | null;
+  /** Nuker / disabler / carry scores; null until the hero has enough games with combat stats. */
+  profile?: GuideProfile | null;
 }
 
 /**
