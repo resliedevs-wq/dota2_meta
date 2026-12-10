@@ -43,7 +43,7 @@ export function createOdPurchases(db: Db, od: OpenDotaClient) {
     const today = new Date().toISOString().slice(0, 10);
     const prev = await getState<State>(db, OD_PURCHASES_KEY);
     const st: State = prev && prev.day === today ? prev
-      : { day: today, calls: 0, parsed: 0, totalChecked: prev?.totalChecked ?? 0, totalParsed: prev?.totalParsed ?? 0, catchupLeft: prev?.catchupLeft };
+      : { day: today, calls: 0, parsed: 0, paid: 0, totalChecked: prev?.totalChecked ?? 0, totalParsed: prev?.totalParsed ?? 0, catchupLeft: prev?.catchupLeft };
     const catchup = (st.catchupLeft ?? 0) > 0;
     // catchupLeft is never written from memory (od-catchup may change it meanwhile): only decremented in place.
     const save = () => { const { catchupLeft: _, ...rest } = st; return mergeState(db, OD_PURCHASES_KEY, rest); };

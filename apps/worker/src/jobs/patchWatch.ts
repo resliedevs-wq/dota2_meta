@@ -45,6 +45,11 @@ export async function patchWatch(db: Db): Promise<{ newPatches: string[]; notesU
       console.warn(`[patch-watch] notes for ${p.version} failed:`, (err as Error).message);
       continue;
     }
+    // Valve's feed sometimes answers "null" for a moment (e.g. while an update is going out): try again next run.
+    if (!notes || notes.success === false) {
+      console.warn(`[patch-watch] notes for ${p.version}: empty answer, will retry`);
+      continue;
+    }
     const hash = `v${PARSER_VERSION}:` + createHash('sha256').update(JSON.stringify(notes)).digest('hex');
     if (hash === p.notesHash) {
       await db.update(patches).set({ notesFetchedAt: new Date() }).where(eq(patches.id, p.id));

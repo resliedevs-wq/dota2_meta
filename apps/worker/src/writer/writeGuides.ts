@@ -33,19 +33,25 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
   const budget = process.env.WRITEUP_FORCE === '1' ? PER_RUN : Math.min(PER_RUN, DAILY_LIMIT - st.count);
   if (budget <= 0) return { written: 0, reason: 'daily limit' };
 
-  const [guideRows, existing, itemRows] = await Promise.all([
+  const [guideRows, existing, itemRows, withAbilities] = await Promise.all([
     db.select().from(guides).where(eq(guides.patch, patch)),
     db.select({ grp: guideWriteups.grp, heroId: guideWriteups.heroId, position: guideWriteups.position, inputHash: guideWriteups.inputHash, createdAt: guideWriteups.createdAt })
       .from(guideWriteups).where(eq(guideWriteups.patch, patch)),
     loadItemRows(db),
+    db.selectDistinct({ heroId: heroAbilities.heroId }).from(heroAbilities),
   ]);
   const info = itemPickInfo(itemRows);
+  // A hero without constants yet (brand-new, before any source has it) can't get a guide: skip, don't fail the run.
+  const hasConstants = new Set(withAbilities.map((r) => r.heroId));
+  const noConstants = [...new Set(guideRows.filter((g) => !hasConstants.has(g.heroId)).map((g) => g.heroId))];
+  if (noConstants.length) console.warn(`[write-guides] no hero constants yet, skipping hero ${noConstants.join(', ')}`);
   const only = process.env.WRITEUP_ONLY?.split(',').map((s) => s.split(':').map(Number));
   const have = new Map(existing.map((w) => [`${w.grp}|${w.heroId}|${w.position}`, w]));
   const now = Date.now();
   // Hero pages show role guides only; the all-roles guide is a fallback for heroes without any.
   const hasRoles = new Set(guideRows.filter((g) => g.position > 0).map((g) => `${g.grp}|${g.heroId}`));
   const todo = guideRows
+    .filter((g) => hasConstants.has(g.heroId))
     .filter((g) => g.position > 0 || !hasRoles.has(`${g.grp}|${g.heroId}`))
     .filter((g) => !only || only.some(([h, p]) => h === g.heroId && (p === undefined || p === g.position)))
     .map((g) => ({ g, hash: writeupInputHash(g.data as GuideData, g.lowSample, pickItems(g.data as GuideData, info)), prev: have.get(`${g.grp}|${g.heroId}|${g.position}`) }))
@@ -62,8 +68,9 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
   await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
     for (let t = queue.shift(); t; t = queue.shift()) {
       const g = t.g.data as GuideData;
-      const wctx = ctx.forGuide(g, t.g.lowSample);
+      let wctx: WriterContext | undefined;
       try {
+        wctx = ctx.forGuide(g, t.g.lowSample);
         const { data, usage } = await llm.json<GuideWriteup>(SYSTEM_PROMPT, buildUserPrompt(g, wctx), 'guide_writeup', WRITEUP_JSON_SCHEMA);
         const clean = applyPicks(data, fixedGuide(g, wctx));
         if (clean.issues.length) dropped.push(`${wctx.hero.name}/${g.position}: ${clean.issues.join(', ')}`);
@@ -78,7 +85,7 @@ export async function writeGuides(db: Db, llm = new LlmClient()) {
         st.completionTokens += usage.completion;
       } catch (e) {
         st.failures++;
-        st.lastError = `${wctx.hero.name}/${g.position}: ${(e as Error).message.slice(0, 200)}`;
+        st.lastError = `${wctx?.hero.name ?? `hero ${g.heroId}`}/${g.position}: ${(e as Error).message.slice(0, 200)}`;
         console.warn(`[write-guides] ${st.lastError}`);
       }
     }
@@ -106,7 +113,8 @@ export async function loadContext(db: Db, patch: string, heroIds: number[], allG
 
   return {
     forGuide(g: GuideData, lowSample: boolean) {
-      const h = heroById.get(g.heroId)!;
+      const h = heroById.get(g.heroId);
+      if (!h) throw new Error(`hero ${g.heroId} missing from constants`);
       const own = abilRows.filter((a) => a.heroId === g.heroId && a.kind === 'ability' && a.dname && !a.name.startsWith('generic_hidden'))
         .sort((a, b) => a.sort - b.sort);
       const changes = changeRows.filter((c) => c.heroId === g.heroId).map((c) =>

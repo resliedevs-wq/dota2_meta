@@ -3,6 +3,7 @@ import { abilities, clusters, heroAbilities, heroes, heroFacets, items, syncStat
 import { isEuRegion } from '@dm/shared';
 import { sql } from 'drizzle-orm';
 import { fetchJson } from '../lib/http.ts';
+import { valveHeroRows, type ValveHero } from '../lib/valveHeroes.ts';
 
 const BASE = 'https://raw.githubusercontent.com/odota/dotaconstants/master/build';
 
@@ -122,6 +123,15 @@ export async function syncConstants(db: Db) {
     }
   }
 
+  // Heroes Valve already lists but dotaconstants hasn't added yet (a brand-new hero): use Valve's own data.
+  const fallbackHeroes = await valveFallback(new Set(heroRows.map((h) => h.id)));
+  const knownAbility = new Set(abilityRows.map((a) => a.id));
+  for (const f of fallbackHeroes) {
+    heroRows.push(f.heroRow);
+    for (const a of f.abilityRows) if (!knownAbility.has(a.id)) { abilityRows.push(a); knownAbility.add(a.id); }
+    heroAbilityRows.push(...f.heroAbilityRows);
+  }
+
   const itemRows = Object.entries(itemJson).map(([name, it]) => ({
     id: it.id,
     name,
@@ -166,7 +176,28 @@ export async function syncConstants(db: Db) {
     heroes: heroRows.length, abilities: abilityRows.length, heroAbilities: heroAbilityRows.length,
     facets: facetRows.length, items: itemRows.length, clusters: clusterRows.length,
     euClusters: clusterRows.filter((c) => c.isEu).length,
+    ...(fallbackHeroes.length ? { fromValve: fallbackHeroes.map((f) => f.heroRow.localizedName) } : {}),
   };
   console.log('[sync-constants]', JSON.stringify(summary));
   return summary;
+}
+
+const VALVE_FEED = 'https://www.dota2.com/datafeed';
+
+/** Valve-sourced rows for heroes missing from dotaconstants. Never fails the sync: on error it logs and returns none. */
+async function valveFallback(known: Set<number>) {
+  try {
+    const list = await fetchJson<{ result: { data: { heroes: { id: number }[] } } }>(`${VALVE_FEED}/herolist?language=english`);
+    const missing = list.result.data.heroes.map((h) => h.id).filter((id) => !known.has(id));
+    const out = [];
+    for (const id of missing) {
+      const d = await fetchJson<{ result: { data: { heroes: ValveHero[] } } }>(`${VALVE_FEED}/herodata?language=english&hero_id=${id}`);
+      const h = d.result?.data?.heroes?.[0];
+      if (h?.abilities?.length) out.push(valveHeroRows(h));
+    }
+    return out;
+  } catch (err) {
+    console.warn('[sync-constants] Valve hero fallback failed:', (err as Error).message);
+    return [];
+  }
 }
