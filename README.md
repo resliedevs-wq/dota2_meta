@@ -213,11 +213,27 @@ The containers run as uid 1000, so the key files need `chown 1000:1000 secrets/*
 |---|---|
 | Backups | The `backup` service runs `pg_dump` nightly at 03:20 UTC into `./backups/` (git-ignored) and keeps 7 daily + 4 weekly (Sunday) dumps. `docker compose run --rm backup now` takes one immediately. **Copy `./backups/` off the machine** (rclone, rsync, …) — a dead disk takes both. |
 | Restore | `ops/restore.sh backups/dota_meta-YYYY-MM-DD.dump` (stops worker and web, replaces all data, starts them again). |
+| Site dump | Each nightly backup also writes `./backups/site/latest.dump` (~25 MB, newest 3 dated copies kept): everything the pages read, without raw match data. `docker compose run --rm backup site` takes one now. See *Serving a copy elsewhere* below. |
 | Retention | The daily `prune` job (03:40 UTC) deletes per-match rows of all but the newest `RAW_KEEP_PATCHES` gameplay patches (default 2). Aggregates, guides and trends of older patches stay. Players not seen in an Immortal match for 90 days are forgotten. Raw data grows roughly 4–5 GB per month at full volume. |
 | Alerts | The `watchdog` job (every 10 min) reports a loop that hasn't completed for 20 min, or no new EU match found for 3 h, once when it starts and once when it recovers. It logs these, and posts them to Discord when `DISCORD_WEBHOOK_URL` is set (as are new patches). |
 | Logs | `docker compose logs -f worker`; each container keeps at most 5 × 10 MB of logs. |
 | Update | `git pull && docker compose --profile app up -d --build` (the worker applies migrations on start). |
 | Pipeline health | The `/status` page. |
+
+### Serving a copy elsewhere
+
+Another machine can serve the site from the site dump, with no API keys and no data collection:
+
+1. Install Docker, clone this repo, and create `.env` with `SITE_PASSWORD=…` (and `WEB_BIND=…` to listen beyond localhost).
+2. Copy the dump over, e.g. `scp main-server:dota2-meta/backups/site/latest.dump .`
+3. `ops/serve-dump.sh latest.dump` restores it, starts the site, then renders the guide infographics
+   (not in the dump; ~20 min the first time, only rewritten guides on later loads; a page opened before
+   then renders its image on first view).
+
+To refresh daily, copy the new dump and run `ops/serve-dump.sh latest.dump --yes` (e.g. from cron after
+05:00 UTC; it is written once the full backup is done, around 04:30); the site keeps serving the old data until the new data is in. Keep the repo on the same
+commit as the main server so the schema matches. Never start the worker there: the dump has no raw
+matches, so its aggregation would overwrite the stats.
 
 ## Checks
 
