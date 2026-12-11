@@ -62,6 +62,8 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
     ? `case t.hero_id ${pointsFor.map(([id, n]) => `when ${Math.trunc(id)} then ${Math.trunc(n)}`).join(' ')} else ${STANDARD_ORDER_POINTS} end`
     : String(STANDARD_ORDER_POINTS));
   const talentIds = (await db.select({ id: abilities.id }).from(abilities).where(eq(abilities.isTalent, true))).map((a) => a.id);
+  // Passive abilities (attack modifiers like Backstab or Mana Break): their damage isn't spell damage.
+  const passiveIds = (await db.select({ id: abilities.id }).from(abilities).where(sql`${abilities.info}->>'behavior' ilike '%passive%'`)).map((a) => a.id);
 
   const built: string[] = [];
   for (const patch of list) {
@@ -97,7 +99,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         return res;
       };
       // Id sets as indexed temp tables: `x = any(<long array>)` scanned the list for every unnested element.
-      for (const [name, ids] of [['_core', coreIds], ['_check', checkIds], ['_talent', talentIds]] as const) {
+      for (const [name, ids] of [['_core', coreIds], ['_check', checkIds], ['_talent', talentIds], ['_passive', passiveIds]] as const) {
         await run(sql.raw(`create temp table ${name} (id int primary key) on commit drop`));
         await run(sql`insert into ${sql.raw(name)} select distinct unnest(${intArray([...ids])})`);
         await run(sql.raw(`analyze ${name}`));
@@ -123,7 +125,8 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
           case when g.grp = any(${odGrp}) then coalesce(m.od_parsed, false) and mp.od_purchase_item_ids is not null else m.is_parsed end as has_items,
           mp.final_items || coalesce(mp.backpack, '{}') as end_items,
           mp.kills, mp.deaths, mp.assists, mp.hero_damage, mp.tower_damage, mp.stun_count, mp.stun_cs, mp.disable_cs, mp.slow_cs,
-          (select sum(x) from unnest(mp.ability_dmg) x) as ability_damage,
+          -- Spell damage: damage to heroes from non-passive abilities.
+          (select sum(x.d) from unnest(mp.ability_dmg_ids, mp.ability_dmg) as x(id, d) where not exists (select 1 from _passive ps where ps.id = x.id)) as ability_damage,
           (select max(x) from unnest(mp.hero_damage_per_min) x) as peak_minute_damage,
           case mp.lane
             when 'MID_LANE' then 'mid'
@@ -189,19 +192,20 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         select ${patch}, grp, hero_id, pos, (duration_s / 300)::smallint, count(*), count(*) filter (where win)
         from _p p ${POS} group by 1, 2, 3, 4, 5`);
 
-      // First purchase of each core item after the horn, bucketed into early/mid/late.
+      // First purchase of each core item after the horn, bucketed into early/mid/late. Purchase lists are
+      // in time order, so an item's first purchase is where array_position finds it (no de-duplicating
+      // group-by; unnest in the select list, which is much cheaper than a lateral function scan).
       await run(sql`
         insert into agg_hero_item (patch, grp, hero_id, position, slot, item_id, games, wins, median_time_s)
-        select ${patch}, grp, hero_id, pos,
-          case when t <= ${EARLY_END} then 'early' when t <= ${MID_END} then 'mid' else 'late' end,
-          item, count(*), count(*) filter (where win), percentile_disc(0.5) within group (order by t)
+        select ${patch}, p.grp, p.hero_id, pos,
+          case when p.t <= ${EARLY_END} then 'early' when p.t <= ${MID_END} then 'mid' else 'late' end,
+          p.item, count(*), count(*) filter (where p.win), percentile_disc(0.5) within group (order by p.t)
         from (
-          select p.grp, p.hero_id, pos, p.match_id, p.slot, p.win, u.item, min(u.t) as t
-          from _p p ${POS}
-          cross join lateral unnest(p.item_ids, p.item_times) as u(item, t)
-          where p.has_items and u.t > 0 and u.item in (select id from _core)
-          group by 1, 2, 3, 4, 5, 6, 7
-        ) firsts
+          select grp, hero_id, position, win, item_ids,
+            unnest(item_ids) as item, unnest(item_times) as t, generate_subscripts(item_ids, 1) as i
+          from _p where has_items
+        ) p ${POS}
+        where p.t > 0 and array_position(p.item_ids, p.item) = p.i and p.item in (select id from _core)
         group by 1, 2, 3, 4, 5, 6 having count(*) >= 3`);
 
       // Gem of True Sight is often picked up rather than bought (it drops on death), so also count who
@@ -273,15 +277,20 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
 
       await run(sql`
         insert into agg_hero_ability_points (patch, grp, hero_id, position, ability_id, avg_points_at12, games)
-        with pl as (
-          select p.grp, p.hero_id, pos, p.skill_ability_ids[1:12] as s
-          from _p p ${POS} where cardinality(p.skill_ability_ids) >= 12
-        ), n as (select grp, hero_id, pos, count(*) as n from pl group by 1, 2, 3)
-        select ${patch}, pl.grp, pl.hero_id, pl.pos, a, (count(*)::real / n.n), n.n
-        from pl cross join lateral unnest(pl.s) as a
-        join n on n.grp = pl.grp and n.hero_id = pl.hero_id and n.pos = pl.pos
-        where not exists (select 1 from _talent tl where tl.id = a)
-        group by pl.grp, pl.hero_id, pl.pos, a, n.n`);
+        -- Counted per ability first, then divided by the games: joining the game counts onto every
+        -- unnested point and sorting that was 5x slower.
+        with c as (
+          select grp, hero_id, pos, a, count(*) as k from (
+            select p.grp, p.hero_id, pos, unnest(p.skill_ability_ids[1:12]) as a
+            from _p p ${POS} where cardinality(p.skill_ability_ids) >= 12
+          ) x group by 1, 2, 3, 4
+        ), n as (
+          select p.grp, p.hero_id, pos, count(*) as n
+          from _p p ${POS} where cardinality(p.skill_ability_ids) >= 12 group by 1, 2, 3
+        )
+        select ${patch}, c.grp, c.hero_id, c.pos, c.a, c.k::real / n.n, n.n
+        from c join n on n.grp = c.grp and n.hero_id = c.hero_id and n.pos = c.pos
+        where not exists (select 1 from _talent tl where tl.id = c.a)`);
 
       await run(sql`
         insert into agg_hero_talent (patch, grp, hero_id, position, ability_id, games, wins)
@@ -325,14 +334,13 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
 
       await run(sql`
         insert into agg_cohort_item (patch, cohort, hero_id, position, item_id, games, median_time_s)
-        select ${patch}, cohort, hero_id, pos, item, count(*), percentile_disc(0.5) within group (order by t)
+        select ${patch}, p.cohort, p.hero_id, pos, p.item, count(*), percentile_disc(0.5) within group (order by p.t)
         from (
-          select p.cohort, p.hero_id, pos, p.match_id, p.slot, u.item, min(u.t) as t
-          from _c p ${POS}
-          cross join lateral unnest(p.purchase_item_ids, p.purchase_times) as u(item, t)
-          where u.t > 0 and u.item in (select id from _core)
-          group by 1, 2, 3, 4, 5, 6
-        ) firsts
+          select cohort, hero_id, position, purchase_item_ids,
+            unnest(purchase_item_ids) as item, unnest(purchase_times) as t, generate_subscripts(purchase_item_ids, 1) as i
+          from _c
+        ) p ${POS}
+        where p.t > 0 and array_position(p.purchase_item_ids, p.item) = p.i and p.item in (select id from _core)
         group by 1, 2, 3, 4, 5`);
 
       await run(sql`

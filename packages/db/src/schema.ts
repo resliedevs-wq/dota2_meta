@@ -391,7 +391,7 @@ export const aggHeroProfile = pgTable('agg_hero_profile', {
   heroDamage: doublePrecision().notNull(),
   towerDamage: doublePrecision().notNull(),
   abilityDamage: doublePrecision().notNull(),
-  /** Sum over games of: best minute of hero damage × share of the game's hero damage from abilities. */
+  /** Damage from active (non-passive) abilities. Sum over games of: best minute of hero damage × share of the game's hero damage from those. */
   spellBurst: doublePrecision().notNull(),
   stunS: doublePrecision().notNull(),
   /** Stun seconds from games whose stuns averaged under PROFILE.disabler.shortStunS (part of stunS). */

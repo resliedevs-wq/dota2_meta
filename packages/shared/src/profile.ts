@@ -7,9 +7,9 @@ export const PROFILE = {
   /** Games with combat stats a hero needs at a position to get (and count towards) scores. */
   minGames: 30,
   nuker: {
-    /** Damage to heroes from abilities, per 10 minutes. */
+    /** Damage to heroes from active (non-passive) abilities, per 10 minutes. */
     abilityDamage: 1,
-    /** Best minute of hero damage, times the share of the hero's damage that came from abilities. */
+    /** Best minute of hero damage, times the share of the hero's damage that came from active abilities. */
     spellBurst: 1,
   },
   disabler: {
