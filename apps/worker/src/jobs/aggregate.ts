@@ -2,7 +2,7 @@ import {
   abilities, abilityDisables, aggCohortHero, aggCohortItem, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroAbilityPoints, aggHeroDisable, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
   aggHeroProfile, aggHeroSkillPath, aggHeroStartSet, aggHeroTalent, aggLaneMatchup, heroes, items, patches, type Db,
 } from '@dm/db';
-import { disableHitValue, HERO_NOTES, isCoreItem, STANDARD_ORDER_POINTS, type DisableKind } from '@dm/shared';
+import { disableHitValue, HERO_NOTES, ROLE_PROFILES_ENABLED, isCoreItem, STANDARD_ORDER_POINTS, type DisableKind } from '@dm/shared';
 import { desc, eq, sql, type SQL } from 'drizzle-orm';
 import { getState, setState } from '../lib/state.ts';
 
@@ -63,12 +63,12 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
     : String(STANDARD_ORDER_POINTS));
   const talentIds = (await db.select({ id: abilities.id }).from(abilities).where(eq(abilities.isTalent, true))).map((a) => a.id);
   // Disable value and seconds per ability level (see PROFILE.disabler), for disabler scores.
-  const dis = (await db.select().from(abilityDisables)).map((r) => ({
+  const dis = (ROLE_PROFILES_ENABLED ? await db.select().from(abilityDisables) : []).map((r) => ({
     ability_id: r.abilityId, kind: r.kind, count_by: r.countBy, ticks: r.ticks,
     vals: r.durations.map((d, i) => disableHitValue(r.kind as DisableKind, d, r.slowPct?.[Math.min(i, r.slowPct.length - 1)])),
     secs: r.durations.map((d) => (r.kind === 'slow' ? 0 : d)),
   }));
-  if (!dis.length) console.warn('[aggregate] ability_disables is empty (run sync-disables): disabler scores will be 0');
+  if (ROLE_PROFILES_ENABLED && !dis.length) console.warn('[aggregate] ability_disables is empty (run sync-disables): disabler scores will be 0');
 
   const built: string[] = [];
   for (const patch of list) {
@@ -110,17 +110,19 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         await run(sql.raw(`analyze ${name}`));
       }
 
-      await run(sql`create temp table _dis (ability_id int, kind text, count_by text, ticks float8, vals float8[], secs float8[], primary key (ability_id, kind)) on commit drop`);
-      if (dis.length) {
-        await run(sql`insert into _dis select * from jsonb_to_recordset(${JSON.stringify(dis)}::jsonb)
-          as x(ability_id int, kind text, count_by text, ticks float8, vals float8[], secs float8[])`);
+      if (ROLE_PROFILES_ENABLED) {
+        await run(sql`create temp table _dis (ability_id int, kind text, count_by text, ticks float8, vals float8[], secs float8[], primary key (ability_id, kind)) on commit drop`);
+        if (dis.length) {
+          await run(sql`insert into _dis select * from jsonb_to_recordset(${JSON.stringify(dis)}::jsonb)
+            as x(ability_id int, kind text, count_by text, ticks float8, vals float8[], secs float8[])`);
+        }
+        // A per-level value at a fractional level (the average level over the game), interpolated; level 0
+        // (never learned, e.g. Shard-granted) takes the mean over levels.
+        await run(sql.raw(`create or replace function pg_temp.at_level(vals float8[], l float8) returns float8 language sql immutable as $$
+          select case when coalesce(l, 0) <= 0 then (select avg(v) from unnest(vals) v)
+            else vals[floor(c)::int] * (1 - (c - floor(c))) + vals[least(floor(c)::int + 1, cardinality(vals))] * (c - floor(c)) end
+          from (select least(greatest(l, 1), cardinality(vals))::float8 as c) x $$`));
       }
-      // A per-level value at a fractional level (the average level over the game), interpolated; level 0
-      // (never learned, e.g. Shard-granted) takes the mean over levels.
-      await run(sql.raw(`create or replace function pg_temp.at_level(vals float8[], l float8) returns float8 language sql immutable as $$
-        select case when coalesce(l, 0) <= 0 then (select avg(v) from unnest(vals) v)
-          else vals[floor(c)::int] * (1 - (c - floor(c))) + vals[least(floor(c)::int + 1, cardinality(vals))] * (c - floor(c)) end
-        from (select least(greatest(l, 1), cardinality(vals))::float8 as c) x $$`));
 
       await run(sql`
         create temp table _p on commit drop as
@@ -323,49 +325,51 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         from _p a join _p b on b.match_id = a.match_id and b.grp = a.grp and b.slot <> a.slot
         group by 1, 2, 3, 4, 5`);
 
-      // Role profiles (see PROFILE in @dm/shared). Disables: applications of each disabling ability on
-      // enemy heroes per game, counted as its count_by says (damage hits at most 5 per cast).
-      await run(sql`
-        create temp table _pd on commit drop as
-        select p.grp, p.match_id, p.slot, p.hero_id, p.position, d.ability_id, d.kind, a.apps,
-          a.apps * pg_temp.at_level(d.vals, x.l) as value, a.apps * pg_temp.at_level(d.secs, x.l) as secs
-        from _p p
-        cross join lateral unnest(p.cast_ability_ids, p.cast_enemy_hits, p.cast_targeted, p.cast_count, p.cast_avg_level) as x(id, h, tg, n, l)
-        join _dis d on d.ability_id = x.id
-        cross join lateral (select case d.count_by
-          when 'target' then x.tg::float8
-          when 'cast' then x.n::float8
-          else case when x.n > 0 then least(x.h / d.ticks, x.n * 5.0) else x.h / d.ticks end end as apps) a
-        where p.cast_ability_ids is not null and a.apps > 0`);
-      await run(sql`
-        insert into agg_hero_disable (patch, grp, hero_id, position, ability_id, kind, hits, seconds, value)
-        select ${patch}, grp, hero_id, pos, ability_id, kind, round(sum(apps)), sum(secs), sum(value)
-        from _pd p ${POS}
-        group by 1, 2, 3, 4, 5, 6`);
-      // Damage relative to the median player in games of the same length (5-minute buckets).
-      await run(sql`
-        create temp table _ref on commit drop as
-        select grp, duration_s / 300 as bucket,
-          percentile_cont(0.5) within group (order by peak_minute_damage) as peak_med,
-          percentile_cont(0.5) within group (order by hero_damage * 60.0 / duration_s) as dpm_med
-        from _p where hero_damage is not null and peak_minute_damage is not null
-        group by 1, 2`);
-      await run(sql`
-        insert into agg_hero_profile (patch, grp, hero_id, position, games, minutes, cast_games, cast_minutes, kills, deaths, assists,
-          hero_damage, tower_damage, peak_idx, dpm_idx, disable_value, hard_disable_s)
-        with d as (select grp, match_id, slot, sum(value) as value, sum(secs) as secs from _pd group by 1, 2, 3)
-        select ${patch}, p.grp, p.hero_id, pos, count(*), sum(p.duration_s) / 60.0,
-          count(*) filter (where p.cast_ability_ids is not null), coalesce(sum(p.duration_s) filter (where p.cast_ability_ids is not null), 0) / 60.0,
-          sum(p.kills), sum(p.deaths), sum(p.assists), sum(p.hero_damage), sum(coalesce(p.tower_damage, 0)),
-          coalesce(sum(coalesce(p.peak_minute_damage, 0) / nullif(r.peak_med, 0)), 0),
-          coalesce(sum(p.hero_damage * 60.0 / p.duration_s / nullif(r.dpm_med, 0)), 0),
-          coalesce(sum(d.value), 0), coalesce(sum(d.secs), 0)
-        from _p p
-        left join _ref r on r.grp = p.grp and r.bucket = p.duration_s / 300
-        left join d on d.grp = p.grp and d.match_id = p.match_id and d.slot = p.slot
-        ${POS}
-        where p.hero_damage is not null
-        group by 1, 2, 3, 4`);
+      if (ROLE_PROFILES_ENABLED) {
+        // Role profiles (see PROFILE in @dm/shared). Disables: applications of each disabling ability on
+        // enemy heroes per game, counted as its count_by says (damage hits at most 5 per cast).
+        await run(sql`
+          create temp table _pd on commit drop as
+          select p.grp, p.match_id, p.slot, p.hero_id, p.position, d.ability_id, d.kind, a.apps,
+            a.apps * pg_temp.at_level(d.vals, x.l) as value, a.apps * pg_temp.at_level(d.secs, x.l) as secs
+          from _p p
+          cross join lateral unnest(p.cast_ability_ids, p.cast_enemy_hits, p.cast_targeted, p.cast_count, p.cast_avg_level) as x(id, h, tg, n, l)
+          join _dis d on d.ability_id = x.id
+          cross join lateral (select case d.count_by
+            when 'target' then x.tg::float8
+            when 'cast' then x.n::float8
+            else case when x.n > 0 then least(x.h / d.ticks, x.n * 5.0) else x.h / d.ticks end end as apps) a
+          where p.cast_ability_ids is not null and a.apps > 0`);
+        await run(sql`
+          insert into agg_hero_disable (patch, grp, hero_id, position, ability_id, kind, hits, seconds, value)
+          select ${patch}, grp, hero_id, pos, ability_id, kind, round(sum(apps)), sum(secs), sum(value)
+          from _pd p ${POS}
+          group by 1, 2, 3, 4, 5, 6`);
+        // Damage relative to the median player in games of the same length (5-minute buckets).
+        await run(sql`
+          create temp table _ref on commit drop as
+          select grp, duration_s / 300 as bucket,
+            percentile_cont(0.5) within group (order by peak_minute_damage) as peak_med,
+            percentile_cont(0.5) within group (order by hero_damage * 60.0 / duration_s) as dpm_med
+          from _p where hero_damage is not null and peak_minute_damage is not null
+          group by 1, 2`);
+        await run(sql`
+          insert into agg_hero_profile (patch, grp, hero_id, position, games, minutes, cast_games, cast_minutes, kills, deaths, assists,
+            hero_damage, tower_damage, peak_idx, dpm_idx, disable_value, hard_disable_s)
+          with d as (select grp, match_id, slot, sum(value) as value, sum(secs) as secs from _pd group by 1, 2, 3)
+          select ${patch}, p.grp, p.hero_id, pos, count(*), sum(p.duration_s) / 60.0,
+            count(*) filter (where p.cast_ability_ids is not null), coalesce(sum(p.duration_s) filter (where p.cast_ability_ids is not null), 0) / 60.0,
+            sum(p.kills), sum(p.deaths), sum(p.assists), sum(p.hero_damage), sum(coalesce(p.tower_damage, 0)),
+            coalesce(sum(coalesce(p.peak_minute_damage, 0) / nullif(r.peak_med, 0)), 0),
+            coalesce(sum(p.hero_damage * 60.0 / p.duration_s / nullif(r.dpm_med, 0)), 0),
+            coalesce(sum(d.value), 0), coalesce(sum(d.secs), 0)
+          from _p p
+          left join _ref r on r.grp = p.grp and r.bucket = p.duration_s / 300
+          left join d on d.grp = p.grp and d.match_id = p.match_id and d.slot = p.slot
+          ${POS}
+          where p.hero_damage is not null
+          group by 1, 2, 3, 4`);
+      }
 
       // Big names vs the rest of Divine+ (parsed games only, so both cohorts have purchase data).
       await run(sql`

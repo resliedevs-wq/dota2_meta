@@ -3,6 +3,13 @@
  * combat stats and cast reports. Each score is 0–100: the hero's percentile among all heroes (their
  * all-positions rows), combining the component percentiles with these weights.
  */
+/**
+ * Role profiles are postponed (too much fine-tuning for now): when false, nothing computes, stores or
+ * shows them — no aggregate steps, no sync-disables job, no OpenDota cast data. The code and tables
+ * stay for a later attempt.
+ */
+export const ROLE_PROFILES_ENABLED = false;
+
 export const PROFILE = {
   version: 2,
   /** Games with combat stats a hero needs at a position to get (and count towards) scores. */

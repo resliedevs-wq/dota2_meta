@@ -2,7 +2,7 @@ import {
   aggGroupTotals, aggHero, aggHeroAbilityPoints, aggHeroDisable, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
   aggHeroProfile, aggHeroSkillPath, aggHeroStartSet, aggHeroTalent, aggLaneMatchup, guides, heroAbilities, type Db,
 } from '@dm/db';
-import { GUIDE_THRESHOLDS, lowSampleThreshold, RANK_GROUPS, type RankGroup } from '@dm/shared';
+import { GUIDE_THRESHOLDS, lowSampleThreshold, ROLE_PROFILES_ENABLED, RANK_GROUPS, type RankGroup } from '@dm/shared';
 import { eq } from 'drizzle-orm';
 import { buildGuide, type GuideInput, type HeroRow } from './buildGuide.ts';
 import { computeProfiles } from './profiles.ts';
@@ -40,7 +40,7 @@ export async function buildGuides(db: Db, patch: string) {
     db.select({ heroId: heroAbilities.heroId, abilityId: heroAbilities.abilityId, tier: heroAbilities.talentTier }).from(heroAbilities).where(eq(heroAbilities.kind, 'talent')),
   ]);
 
-  const profiles = computeProfiles(profileRows, disableRows);
+  const profiles = ROLE_PROFILES_ENABLED ? computeProfiles(profileRows, disableRows) : new Map();
   const hero = new Map(heroRows.map((r) => [keyOf(r.grp, r.heroId, r.position), r]));
   const byDur = groupRows(durations);
   const byItem = groupRows(itemRows);

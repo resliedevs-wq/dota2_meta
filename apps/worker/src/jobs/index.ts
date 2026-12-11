@@ -8,6 +8,7 @@ import { prune } from './prune.ts';
 import { syncBigNames } from './syncBigNames.ts';
 import { planBackfill } from '../loops/backfill.ts';
 import { syncConstants } from './syncConstants.ts';
+import { ROLE_PROFILES_ENABLED } from '@dm/shared';
 import { syncDisables } from './syncDisables.ts';
 import { watchdog } from './watchdog.ts';
 import { writeGuides } from '../writer/writeGuides.ts';
@@ -38,14 +39,15 @@ export const jobs: JobDef[] = [
       // New patch → refresh hero/item/ability data (dotaconstants lags a little; the 6-hourly sync catches up).
       if (res.newPatches.length) {
         await ctx.trigger('sync-constants');
-        await ctx.trigger('sync-disables');
+        if (ROLE_PROFILES_ENABLED) await ctx.trigger('sync-disables');
       }
       return res;
     },
   },
   { name: 'sync-constants', cron: '0 */6 * * *', run: (db) => syncConstants(db) },
   // Disable kinds and durations per ability (Valve datafeed), for disabler scores.
-  { name: 'sync-disables', cron: '15 4 * * *', run: (db) => syncDisables(db) },
+  // Manual-only while role profiles are postponed (ROLE_PROFILES_ENABLED).
+  { name: 'sync-disables', ...(ROLE_PROFILES_ENABLED ? { cron: '15 4 * * *' } : { manual: true }), run: (db) => syncDisables(db) },
   { name: 'sync-big-names', cron: '5 5 * * *', run: (db, ctx) => syncBigNames(db, ctx.services.opendota) },
   { name: 'leaderboard-sync', cron: '*/30 * * * *', run: (db, ctx) => leaderboardSync(db, ctx.services.opendota) },
   {

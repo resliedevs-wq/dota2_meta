@@ -4,6 +4,7 @@ import type { OpenDotaClient } from '../clients/opendota.ts';
 import { discoveryReserve, msUntilQuotaReset } from '../lib/opendotaBudget.ts';
 import { backfillWindowsLeft, BACKFILL_KEY, type BackfillState } from './backfill.ts';
 import { HttpError } from '../lib/rateLimit.ts';
+import { ROLE_PROFILES_ENABLED } from '@dm/shared';
 import { odCastStats, type OdCastPlayer } from '../lib/transform.ts';
 import { getState, mergeState } from '../lib/state.ts';
 import type { LoopResult } from './runner.ts';
@@ -99,7 +100,7 @@ export function createOdPurchases(db: Db, od: OpenDotaClient) {
       if (catchup) st.catchupLeft = await decrementCatchup(db);
       const players = (m?.players ?? []).filter((p) => p.purchase_log?.length);
       // Casts for disabler scores (see odCastStats), with STRATZ's skill times for ability levels.
-      const skillRows = players.length ? await db.select({ heroId: matchPlayers.heroId, ids: matchPlayers.skillAbilityIds, times: matchPlayers.skillTimes })
+      const skillRows = ROLE_PROFILES_ENABLED && players.length ? await db.select({ heroId: matchPlayers.heroId, ids: matchPlayers.skillAbilityIds, times: matchPlayers.skillTimes })
         .from(matchPlayers).where(eq(matchPlayers.matchId, matchId)) : [];
       const skillsOf = (heroId: number) => {
         const r = skillRows.find((x) => x.heroId === heroId);
@@ -107,7 +108,7 @@ export function createOdPurchases(db: Db, od: OpenDotaClient) {
       };
       for (const p of players) {
         const enemies = new Set((m?.players ?? []).filter((q) => q.isRadiant !== p.isRadiant).map((q) => heroNames.get(q.hero_id) ?? ''));
-        const casts = p.isRadiant == null ? {} : odCastStats(p, enemies, abilityIds, skillsOf(p.hero_id), durationS);
+        const casts = !ROLE_PROFILES_ENABLED || p.isRadiant == null ? {} : odCastStats(p, enemies, abilityIds, skillsOf(p.hero_id), durationS);
         const log = p.purchase_log!.filter((e) => {
           const ok = itemIds.has(e.key);
           if (!ok) unknownKeys++;
