@@ -66,9 +66,10 @@ games (50 in Top 1000) are flagged as small samples.
 
 ## OpenDota quota
 
-Discovery uses OpenDota's free tier (3,000 calls/day per IP, resets 00:00 UTC). Normal use is ~150–950
-calls/day: live discovery first, then the history backfill, then leaderboard lookups
-(`OPENDOTA_DAILY_BUDGET`, 800). Optional paid overflow: put a key in `secrets/opendota_key` and the
+Discovery uses OpenDota's free tier (3,000 calls/day per IP, resets 00:00 UTC): live discovery first
+(~150 calls/day), then the history backfill, then leaderboard lookups (`OPENDOTA_DAILY_BUDGET`, default
+800; this server sets 0 since the Top 1000 group is hidden: OpenDota rarely knows a player's leaderboard
+rank, so the lookups found too few). Every free call left goes to the purchase-log sample. Optional paid overflow: put a key in `secrets/opendota_key` and the
 worker adds it only after the free quota is spent, up to `OPENDOTA_PAID_DAILY_MAX` (4,000 ≈ $0.40) paid
 calls per day; leaderboard lookups never use it. The purchase-log sample (see Guides) needs it: about
 1,000 paid calls a day (≈ $3/month) on top of spare free calls. Delete the file and restart the worker

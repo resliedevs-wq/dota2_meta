@@ -1,7 +1,7 @@
 import { abilities, heroes, items, matches, matchPlayers, type Db } from '@dm/db';
 import { and, eq, sql } from 'drizzle-orm';
 import type { OpenDotaClient } from '../clients/opendota.ts';
-import { discoveryReserve, msUntilQuotaReset } from '../lib/opendotaBudget.ts';
+import { discoveryReserve, leaderboardBudget, msUntilQuotaReset } from '../lib/opendotaBudget.ts';
 import { backfillWindowsLeft, BACKFILL_KEY, type BackfillState } from './backfill.ts';
 import { HttpError } from '../lib/rateLimit.ts';
 import { ROLE_PROFILES_ENABLED } from '@dm/shared';
@@ -12,7 +12,7 @@ import type { LoopResult } from './runner.ts';
 /** Paid lookups per UTC day on top of the spare free calls (≈ $0.0001 each); 0 = free calls only. */
 const PAID_DAILY = Math.max(0, Number(process.env.OPENDOTA_PURCHASES_PAID_DAILY ?? 1000) || 0);
 /** Leaderboard lookups' daily share of the free quota (see leaderboardSync). */
-const LEADERBOARD_BUDGET = Number(process.env.OPENDOTA_DAILY_BUDGET) || 800;
+const LEADERBOARD_BUDGET = leaderboardBudget();
 /** OpenDota parses replays with a lag: look matches up once they're this old, and no older than MAX_AGE. */
 const MIN_AGE = '48 hours';
 const MAX_AGE = '12 days';

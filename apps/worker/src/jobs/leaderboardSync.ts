@@ -4,7 +4,7 @@ import { and, asc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import type { OpenDotaClient } from '../clients/opendota.ts';
 import { HttpError } from '../lib/rateLimit.ts';
 import { backfillWindowsLeft, BACKFILL_KEY, type BackfillState } from '../loops/backfill.ts';
-import { discoveryReserve } from '../lib/opendotaBudget.ts';
+import { discoveryReserve, leaderboardBudget } from '../lib/opendotaBudget.ts';
 import { getState, setState } from '../lib/state.ts';
 
 /** Always keep at least this many OpenDota calls per day for everything else. */
@@ -19,7 +19,7 @@ const RECOMPUTE_DAYS = 30;
  * then recomputes the Top-1000 flags of recent Immortal matches.
  */
 export async function leaderboardSync(db: Db, opendota: OpenDotaClient) {
-  const dailyBudget = Number(process.env.OPENDOTA_DAILY_BUDGET) || 800;
+  const dailyBudget = leaderboardBudget();
   // Profile lookups come last: leave the rest of today's discovery calls and every backfill window.
   const reserve = Math.max(MIN_RESERVE, discoveryReserve() + backfillWindowsLeft(await getState<BackfillState>(db, BACKFILL_KEY)));
   const today = new Date().toISOString().slice(0, 10);
