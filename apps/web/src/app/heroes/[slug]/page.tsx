@@ -13,6 +13,9 @@ import { groupLabel, mmss, parseGroup, parsePosition, pct, positionLabel, signed
 
 export const dynamic = 'force-dynamic';
 
+/** The Pros section (pro vs Divine+ item differences) is hidden for now; flip to bring it back. */
+const SHOW_PROS = false;
+
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export async function generateMetadata({ params }: Props) {
@@ -38,7 +41,7 @@ export default async function HeroPage({ params, searchParams }: Props) {
     ...g.skills.maxOrder.map((m) => m.abilityId), ...g.skills.talents.flatMap((t) => t.options.map((o) => o.abilityId)),
   ] : [];
   const [changes, trend, patchMarks, comparison, written, ownAbilities] = await Promise.all([
-    heroPatchChanges(hero.id, patch), heroTrend(hero.id, grp, pos), recentPatchMarks(), bigNameComparison(patch, pos),
+    heroPatchChanges(hero.id, patch), heroTrend(hero.id, grp, pos), recentPatchMarks(), SHOW_PROS ? bigNameComparison(patch, pos) : [],
     guide ? guideWriteup(patch, grp, hero.id, pos) : null, heroAbilityList(hero.id),
   ]);
   const big = comparison.find((c) => c.heroId === hero.id);
@@ -95,7 +98,7 @@ export default async function HeroPage({ params, searchParams }: Props) {
         </>
       )}
 
-      {big && big.big.games > 0 && (
+      {SHOW_PROS && big && big.big.games > 0 && (
         <Section title="Pros" note={`${big.big.games} game${big.big.games === 1 ? '' : 's'} by ${big.big.players} pro / top-100 player${big.big.players === 1 ? '' : 's'} · vs ${big.base.games.toLocaleString('en')} other Divine+ games`}>
           <div id="pros" className="scroll-mt-4 rounded-lg border border-line bg-panel p-4">
             {bigEnough && big.items.length ? (
@@ -105,8 +108,7 @@ export default async function HeroPage({ params, searchParams }: Props) {
               })} />
             ) : (
               <p className="text-sm text-muted">
-                Not enough yet to compare: needs {MIN_BIG_GAMES} games from {MIN_BIG_PLAYERS}+ different pros.{' '}
-                <Link href="/pros" className="underline hover:text-text">All pro differences →</Link>
+                Not enough yet to compare: needs {MIN_BIG_GAMES} games from {MIN_BIG_PLAYERS}+ different pros.
               </p>
             )}
           </div>

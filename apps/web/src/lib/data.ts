@@ -1,7 +1,7 @@
 import 'server-only';
 import { abilities, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroPair, guides, guideWriteups, heroAbilities, heroes, items, patchChanges, patches } from '@dm/db';
 import { shrink, type GuideData, type GuideWriteup, type RankGroup } from '@dm/shared';
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { cache } from 'react';
 import { db } from './db';
 
@@ -69,6 +69,19 @@ export async function heroStats(patch: string, grp: RankGroup, position: number)
     heroId: r.hero_id, games: r.games, wins: r.wins, bans: r.bans, laneGames: r.lane_games, laneWins: r.lane_wins,
     laneDraws: r.lane_draws, allGames: r.all_games, hasGuide: r.has_guide,
   }));
+}
+
+/** Games per position (index 1–5) of every hero in this patch and group. */
+export async function heroPositionGames(patch: string, grp: RankGroup): Promise<Map<number, number[]>> {
+  const rows = await db.select({ heroId: aggHero.heroId, position: aggHero.position, games: aggHero.games }).from(aggHero)
+    .where(and(eq(aggHero.patch, patch), eq(aggHero.grp, grp), gte(aggHero.position, 1), lte(aggHero.position, 5)));
+  const out = new Map<number, number[]>();
+  for (const r of rows) {
+    const g = out.get(r.heroId) ?? [0, 0, 0, 0, 0, 0];
+    g[r.position] = r.games;
+    out.set(r.heroId, g);
+  }
+  return out;
 }
 
 export async function heroBySlug(slug: string) {

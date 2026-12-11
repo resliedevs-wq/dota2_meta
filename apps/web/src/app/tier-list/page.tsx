@@ -1,8 +1,8 @@
 import Link from 'next/link';
-import { lowSampleThreshold } from '@dm/shared';
+import { lowSampleThreshold, playsRole, ROLE_MIN_SHARE } from '@dm/shared';
 import { TierScatter, type TierPoint } from '@/components/charts/tier-scatter';
 import { Filters } from '@/components/filters';
-import { currentPatch, groupTotals, heroMap, heroStats } from '@/lib/data';
+import { currentPatch, groupTotals, heroMap, heroPositionGames, heroStats } from '@/lib/data';
 import { cdn } from '@/lib/format';
 import { groupLabel, parseGroup, parsePosition, positionLabel } from '@/lib/labels';
 
@@ -16,11 +16,15 @@ export default async function TierListPage({ searchParams }: { searchParams: Pro
   const patch = await currentPatch();
   if (!patch) return <p className="text-muted">No data yet.</p>;
 
-  const [stats, heroes, totals] = await Promise.all([heroStats(patch, grp, position), heroMap(), groupTotals(patch, grp)]);
+  const [stats, heroes, totals, byPosition] = await Promise.all([
+    heroStats(patch, grp, position), heroMap(), groupTotals(patch, grp), position > 0 ? heroPositionGames(patch, grp) : null,
+  ]);
   const matches = totals?.matches ?? 0;
   const lowSample = lowSampleThreshold(grp, matches);
-  
-  const points: TierPoint[] = stats.map((s) => {
+  // For a role, only heroes that actually play it (supports pooled): not every hero's occasional off-role games.
+  const qualified = byPosition ? stats.filter((s) => playsRole(byPosition.get(s.heroId) ?? [], position)) : stats;
+
+  const points: TierPoint[] = qualified.map((s) => {
     const h = heroes.get(s.heroId);
     return {
       heroId: s.heroId, slug: h?.slug ?? String(s.heroId), name: h?.localizedName ?? `Hero ${s.heroId}`, img: cdn(h?.img), attr: h?.primaryAttr ?? 'all',
@@ -53,6 +57,7 @@ export default async function TierListPage({ searchParams }: { searchParams: Pro
       )}
       <p className="text-xs text-muted">
         Top-right heroes are popular and winning; top-left are strong but under-picked. Hollow dots have fewer than {lowSample} games.
+        {position > 0 && ` Only heroes that play this role are shown: more than ${Math.round(ROLE_MIN_SHARE * 100)}% of their games in it, or their most-played role (the two support positions count as one role).`}
         Hover a dot for numbers, click it for the guide, or see the <Link href={`/heroes${query}`} className="underline hover:text-text">table view</Link>.
       </p>
     </div>
