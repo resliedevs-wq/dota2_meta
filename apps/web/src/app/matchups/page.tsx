@@ -1,4 +1,4 @@
-import { RANK_GROUPS } from '@dm/shared';
+import { SHOWN_RANK_GROUPS } from '@dm/shared';
 import { MatchupHeatmap, type MatrixHero } from '@/components/charts/matchup-heatmap';
 import { Segmented } from '@/components/filters';
 import { currentPatch, groupTotals, matchupMatrix } from '@/lib/data';
@@ -36,7 +36,7 @@ export default async function MatchupsPage({ searchParams }: { searchParams: Pro
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <Segmented options={RANK_GROUPS.map((g) => ({ key: g.id, label: g.label }))} active={grp} href={(g) => href({ grp: g })} />
+          {SHOWN_RANK_GROUPS.length > 1 && <Segmented options={SHOWN_RANK_GROUPS.map((g) => ({ key: g.id, label: g.label }))} active={grp} href={(g) => href({ grp: g })} />}
           <Segmented options={[...RELATIONS]} active={relation} href={(r) => href({ rel: r })} />
           <Segmented options={[...SORTS]} active={sort} href={(s) => href({ sort: s })} />
         </div>

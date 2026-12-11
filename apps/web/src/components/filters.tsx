@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { RANK_GROUPS, type RankGroup } from '@dm/shared';
+import { SHOWN_RANK_GROUPS, type RankGroup } from '@dm/shared';
 import { POSITIONS } from '@/lib/labels';
 
 /** Segmented link controls that keep the other query parameters. */
@@ -25,7 +25,9 @@ export function Filters({ base, grp, position, positions = POSITIONS.map((p) => 
   const href = (g: string, p: number) => `${base}?grp=${g}${p ? `&pos=${p}` : ''}`;
   return (
     <div className="flex flex-wrap gap-3">
-      <Segmented options={RANK_GROUPS.map((g) => ({ key: g.id, label: g.label }))} active={grp} href={(g) => href(g, position)} />
+      {SHOWN_RANK_GROUPS.length > 1 && (
+        <Segmented options={SHOWN_RANK_GROUPS.map((g) => ({ key: g.id, label: g.label }))} active={grp} href={(g) => href(g, position)} />
+      )}
       <Segmented
         options={POSITIONS.filter((p) => positions.includes(p.id) && !(mergeSupports && p.id === 5))
           .map((p) => ({ key: String(p.id), label: p.id === 0 ? 'All' : mergeSupports && p.id === 4 ? 'Support' : p.label }))}
