@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+/* Dark (default) tokens; the light theme overrides them below. */
+@theme {
+  --color-bg: #0e1116;
+  --color-panel: #161b22;
+  --color-panel-2: #1d232c;
+  --color-line: #2a313c;
+  --color-text: #e6e9ee;
+  --color-muted: #8b95a3;
+  --color-accent: #ea580c;
+  --color-buff: #3fb950;
+  --color-nerf: #f85149;
+  --color-unknown: #a5a5a5;
+  /* Pros comparison: categorical slots 1 and 2. */
+  --color-chart-base: #338ced;
+  --color-chart-big: #e76624;
+}
+
+/* Light theme: html[data-theme="light"], or the system preference when no theme is chosen. */
+@layer base {
+  :root { color-scheme: dark; }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --color-bg: #e9ecef;
+    --color-panel: #f8f9fa;
+    --color-panel-2: #e3e6ea;
+    --color-line: #d0d5db;
+    --color-text: #1b1f24;
+    --color-muted: #57616b;
+    --color-accent: #d9530a;
+    --color-buff: #1a7f37;
+    --color-nerf: #cf222e;
+    --color-unknown: #8c959f;
+    --color-chart-base: #257de0;
+    --color-chart-big: #e2621f;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      color-scheme: light;
+      --color-bg: #e9ecef;
+      --color-panel: #f8f9fa;
+      --color-panel-2: #e3e6ea;
+      --color-line: #d0d5db;
+      --color-text: #1b1f24;
+      --color-muted: #57616b;
+      --color-accent: #d9530a;
+      --color-buff: #1a7f37;
+      --color-nerf: #cf222e;
+      --color-unknown: #8c959f;
+      --color-chart-base: #257de0;
+      --color-chart-big: #e2621f;
+    }
+  }
+  body { background: var(--color-bg); color: var(--color-text); }
+}

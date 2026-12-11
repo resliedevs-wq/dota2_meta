@@ -1,0 +1,22 @@
+{
+  "name": "dota2-meta",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.7.0",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "db:generate": "pnpm --filter @dm/db generate",
+    "db:migrate": "pnpm --filter @dm/db migrate",
+    "worker": "pnpm --filter @dm/worker start",
+    "job": "pnpm --filter @dm/worker job",
+    "dev:web": "pnpm --filter @dm/web dev",
+    "build:web": "pnpm --filter @dm/web build"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

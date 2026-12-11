@@ -1,0 +1,20 @@
+ALTER TABLE "match_players" ADD COLUMN "hero_damage" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "tower_damage" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "hero_healing" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "dmg_physical" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "dmg_magical" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "dmg_pure" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "stun_count" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "stun_cs" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "disable_count" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "disable_cs" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "slow_count" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "slow_cs" integer;--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "hero_damage_per_min" integer[];--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "ability_dmg_ids" integer[];--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "ability_dmg_hits" integer[];--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "ability_dmg" integer[];--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "item_dmg_ids" integer[];--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "item_dmg_hits" integer[];--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "item_dmg" integer[];--> statement-breakpoint
+ALTER TABLE "match_players" ADD COLUMN "kill_times" integer[];

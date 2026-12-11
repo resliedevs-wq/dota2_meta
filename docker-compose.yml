@@ -1,0 +1,91 @@
+# Local dev: `docker compose up -d db`  ·  Full stack on the VPS: `docker compose --profile app up -d --build`
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    # Defaults (128MB buffers, 4MB work_mem, 8MB temp_buffers) made the aggregation spill everything to
+    # disk: it builds multi-million-row temp tables. Sized for a 15GB host shared with other services.
+    command: [postgres, -c, shared_buffers=2GB, -c, effective_cache_size=6GB, -c, work_mem=64MB, -c, maintenance_work_mem=512MB, -c, temp_buffers=1GB]
+    logging: *logging
+    environment:
+      POSTGRES_USER: dota
+      POSTGRES_PASSWORD: dota
+      POSTGRES_DB: dota_meta
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dota -d dota_meta"]
+      interval: 5s
+      retries: 10
+
+  worker:
+    profiles: [app]
+    build: { context: ., dockerfile: apps/worker/Dockerfile }
+    restart: unless-stopped
+    logging: *logging
+    depends_on: { db: { condition: service_healthy } }
+    # Host network: the LLM gateway (magpie) is only reachable on loopback (the host firewall drops
+    # its port from docker bridges), so the worker talks to it — and to Postgres — via 127.0.0.1.
+    network_mode: host
+    environment:
+      DATABASE_URL: postgres://dota:dota@127.0.0.1:5432/dota_meta
+      STRATZ_TOKEN_FILE: /run/secrets/stratz_token
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      OPENDOTA_DAILY_BUDGET: ${OPENDOTA_DAILY_BUDGET:-800}
+      # Optional paid overflow: used only after the free daily quota is spent (delete the file to turn off).
+      OPENDOTA_API_KEY_FILE: /run/secrets/opendota_key
+      OPENDOTA_PAID_DAILY_MAX: ${OPENDOTA_PAID_DAILY_MAX:-4000}
+      # Purchase-log sample (Bottle, Shard, new items STRATZ misses): spare free calls, plus this many
+      # paid lookups per UTC day (0 = free only).
+      OPENDOTA_PURCHASES_PAID_DAILY: ${OPENDOTA_PURCHASES_PAID_DAILY:-1000}
+      RAW_KEEP_PATCHES: ${RAW_KEEP_PATCHES:-2}
+      # Guide text: OpenAI-compatible gateway on the host (magpie), key restricted to the writer model.
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://127.0.0.1:3425/v1}
+      LLM_MODEL: ${LLM_MODEL:-codex/gpt-6.2-sol}
+      LLM_API_KEY_FILE: /run/secrets/llm_key
+      WRITEUP_PER_RUN: ${WRITEUP_PER_RUN:-20}
+      WRITEUP_DAILY_LIMIT: ${WRITEUP_DAILY_LIMIT:-50}
+      WRITEUP_MIN_AGE_DAYS: ${WRITEUP_MIN_AGE_DAYS:-7}
+    volumes: ["./secrets:/run/secrets:ro"]
+
+  web:
+    profiles: [app]
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    restart: unless-stopped
+    logging: *logging
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://dota:dota@db:5432/dota_meta
+      SITE_PASSWORD: ${SITE_PASSWORD:-}
+    # WEB_BIND=<tailscale ip> publishes the site to your tailnet only (default: this machine only)
+    ports: ["${WEB_BIND:-127.0.0.1}:3000:3000"]
+    healthcheck:
+      # Any answer below 500 means the server is up (401 = password prompt; 503 = SITE_PASSWORD missing).
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  backup:
+    profiles: [app]
+    image: postgres:17
+    restart: unless-stopped
+    logging: *logging
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      PGHOST: db
+      PGUSER: dota
+      PGPASSWORD: dota
+      PGDATABASE: dota_meta
+      BACKUP_AT: ${BACKUP_AT:-03:20}
+      KEEP_DAILY: ${KEEP_DAILY:-7}
+      KEEP_WEEKLY: ${KEEP_WEEKLY:-4}
+    volumes: ["./ops/backup.sh:/backup.sh:ro", "./backups:/backups"]
+    entrypoint: ["bash", "/backup.sh"]
+
+volumes:
+  pgdata:

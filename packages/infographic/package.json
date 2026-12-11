@@ -1,0 +1,18 @@
+{
+  "name": "@dm/infographic",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.tsx" },
+  "scripts": { "typecheck": "tsc -p ." },
+  "dependencies": {
+    "@dm/db": "workspace:*",
+    "@dm/shared": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "react": "19.3.1",
+    "satori": "0.63.2",
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3"
+  }
+}
