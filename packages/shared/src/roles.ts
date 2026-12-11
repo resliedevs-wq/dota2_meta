@@ -1,15 +1,21 @@
-/** A hero counts as playing a role when more than this share of its games are in it, or it is its most-played role. */
-export const ROLE_MIN_SHARE = 0.35;
+/**
+ * A hero counts as playing a role when more than ROLE_MIN_SHARE of its games are in it, when it is its
+ * most-played role, or when its games there reach ROLE_MIN_MATCH_SHARE of all matches (a common pick
+ * in the role, even for a hero spread over several roles).
+ */
+export const ROLE_MIN_SHARE = 0.25;
+export const ROLE_MIN_MATCH_SHARE = 0.01;
 
 /** Role group of a position (1–5): the two supports count as one role. */
 const roleGroup = (position: number) => (position >= 4 ? 4 : position);
 
 /**
  * Whether a hero qualifies for `position` (1–5), given its games per position (index 1–5; other
- * indices ignored). Positions 4 and 5 are pooled into one support role for both tests: more than
- * ROLE_MIN_SHARE of the hero's games, or its most-played role (ties count for each).
+ * indices ignored) and the number of matches. Positions 4 and 5 are pooled into one support role for
+ * every test: more than ROLE_MIN_SHARE of the hero's games, its most-played role (ties count for each),
+ * or at least ROLE_MIN_MATCH_SHARE × matches games in the role.
  */
-export function playsRole(gamesByPosition: ArrayLike<number>, position: number): boolean {
+export function playsRole(gamesByPosition: ArrayLike<number>, position: number, matches: number): boolean {
   const byGroup = new Map<number, number>();
   let total = 0;
   for (let p = 1; p <= 5; p++) {
@@ -19,5 +25,5 @@ export function playsRole(gamesByPosition: ArrayLike<number>, position: number):
   }
   const mine = byGroup.get(roleGroup(position)) ?? 0;
   if (total <= 0 || mine <= 0) return false;
-  return mine / total > ROLE_MIN_SHARE || mine >= Math.max(...byGroup.values());
+  return mine / total > ROLE_MIN_SHARE || mine >= Math.max(...byGroup.values()) || (matches > 0 && mine >= ROLE_MIN_MATCH_SHARE * matches);
 }
