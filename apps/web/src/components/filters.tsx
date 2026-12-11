@@ -16,15 +16,19 @@ export function Segmented({ options, active, href }: { options: { key: string; l
   );
 }
 
-export function Filters({ base, grp, position, positions = POSITIONS.map((p) => p.id) }: {
-  base: string; grp: RankGroup; position: number; positions?: number[];
+/**
+ * Group and position controls. With mergeSupports, positions 4 and 5 are one "Support" option (pos=4).
+ */
+export function Filters({ base, grp, position, positions = POSITIONS.map((p) => p.id), mergeSupports = false }: {
+  base: string; grp: RankGroup; position: number; positions?: number[]; mergeSupports?: boolean;
 }) {
   const href = (g: string, p: number) => `${base}?grp=${g}${p ? `&pos=${p}` : ''}`;
   return (
     <div className="flex flex-wrap gap-3">
       <Segmented options={RANK_GROUPS.map((g) => ({ key: g.id, label: g.label }))} active={grp} href={(g) => href(g, position)} />
       <Segmented
-        options={POSITIONS.filter((p) => positions.includes(p.id)).map((p) => ({ key: String(p.id), label: p.id === 0 ? 'All' : p.label }))}
+        options={POSITIONS.filter((p) => positions.includes(p.id) && !(mergeSupports && p.id === 5))
+          .map((p) => ({ key: String(p.id), label: p.id === 0 ? 'All' : mergeSupports && p.id === 4 ? 'Support' : p.label }))}
         active={String(position)} href={(p) => href(grp, Number(p))} />
     </div>
   );

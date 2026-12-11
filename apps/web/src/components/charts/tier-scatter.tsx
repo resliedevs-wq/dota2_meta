@@ -9,6 +9,8 @@ export interface TierPoint {
   games: number; wins: number; winRate: number; pickRate: number; lowSample: boolean;
   /** Primary attribute: str | agi | int | all. */
   attr: string;
+  /** Query for this hero's guide link, when it differs from the chart's (e.g. its own support position). */
+  query?: string;
 }
 
 const M = { top: 28, right: 20, bottom: 40, left: 48 };
@@ -169,7 +171,7 @@ export function TierScatter({ points, query, pickLabel }: { points: TierPoint[];
             <rect x={OVER.x} y={OVER.y} width={iw - 2 * OVER.x} height={ih + RX - OVER.y} fill="transparent"
               style={{ cursor: hover ? 'pointer' : 'default' }}
               onPointerMove={onMove} onPointerLeave={() => setHover(null)}
-              onClick={() => hover && router.push(`/heroes/${hover.slug}${query}`)} />
+              onClick={() => hover && router.push(`/heroes/${hover.slug}${hover.query ?? query}`)} />
           </g>
         </svg>
         {hover && (
