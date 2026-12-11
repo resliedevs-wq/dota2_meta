@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { lowSampleThreshold, playsRole, ROLE_MIN_MATCH_SHARE, ROLE_MIN_SHARE, type RankGroup } from '@dm/shared';
+import { lowSampleThreshold, playsRole, ROLE_MIN_MATCH_SHARE, ROLE_MIN_SHARE, ROLE_MIN_SHARE_COMMON, type RankGroup } from '@dm/shared';
 import { TierScatter, type TierPoint } from '@/components/charts/tier-scatter';
 import { Filters } from '@/components/filters';
 import { currentPatch, groupTotals, heroMap, heroPositionGames, heroStats } from '@/lib/data';
@@ -62,7 +62,7 @@ export default async function TierListPage({ searchParams }: { searchParams: Pro
       )}
       <p className="text-xs text-muted">
         Top-right heroes are popular and winning; top-left are strong but under-picked. Hollow dots have fewer than {lowSample} games.
-        {position > 0 && ` Only heroes that play this role are shown: more than ${Math.round(ROLE_MIN_SHARE * 100)}% of their games in it, their most-played role, or played there in at least ${ROLE_MIN_MATCH_SHARE * 100}% of all matches.`}
+        {position > 0 && ` Only heroes that play this role are shown: more than ${Math.round(ROLE_MIN_SHARE * 100)}% of their games in it, their most-played role, or played there in at least ${ROLE_MIN_MATCH_SHARE * 100}% of all matches (and ${Math.round(ROLE_MIN_SHARE_COMMON * 100)}% of their games).`}
         Hover a dot for numbers, click it for the guide, or see the <Link href={`/heroes${query}`} className="underline hover:text-text">table view</Link>.
       </p>
     </div>

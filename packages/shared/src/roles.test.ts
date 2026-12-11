@@ -15,9 +15,10 @@ describe('playsRole', () => {
     expect(playsRole(g(25, 25, 25, 13, 12), 1, M)).toBe(true);
     expect(playsRole(g(26, 25, 25, 12, 12), 2, M)).toBe(false);
   });
-  it('qualifies a role with games in at least 1% of matches, whatever its share', () => {
+  it('qualifies a role with games in at least 1% of matches when it is at least 15% of the hero\'s games', () => {
     expect(playsRole(g(8000, 0, 2000, 0, 0), 3, M)).toBe(true); // 20%, 2,000 games ≥ 1,000
     expect(playsRole(g(800, 0, 200, 0, 0), 3, M)).toBe(false); // 20%, 200 games
+    expect(playsRole(g(9000, 0, 1000, 0, 0), 3, M)).toBe(false); // 1,000 games but 10%
   });
   it('pools the two supports', () => {
     // 14% + 14% = 28% support: both support positions qualify, though neither alone would.
