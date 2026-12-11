@@ -120,6 +120,50 @@ export function combatStats(p: StratzPlayer | null) {
   };
 }
 
+/** The cast fields of a player in OpenDota's parsed match (keys: ability and hero internal names). */
+export interface OdCastPlayer {
+  ability_uses?: Record<string, number> | null;
+  ability_targets?: Record<string, Record<string, number>> | null;
+  hero_hits?: Record<string, number> | null;
+}
+
+/**
+ * Per ability, from OpenDota's replay parse: damage hits on heroes (every damage instance, so a
+ * damage-over-time disable counts each tick), casts aimed at an enemy hero, all casts, and the
+ * ability's average level over the game from its first point on: Σ(end − tᵢ) / (end − t₁) over the
+ * times tᵢ its points were learned (STRATZ's skill times), so a level reached late counts for little
+ * (0 = never learned, e.g. Shard-granted). Abilities we don't know the id of are left out.
+ */
+export function odCastStats(p: OdCastPlayer, enemyHeroNames: Set<string>, abilityIds: Map<string, number>,
+  skills: { abilityId: number; time: number }[], durationS: number) {
+  const by = new Map<number, { hits: number; targeted: number; casts: number }>();
+  const get = (name: string) => {
+    const id = abilityIds.get(name);
+    return id == null ? null : by.get(id) ?? by.set(id, { hits: 0, targeted: 0, casts: 0 }).get(id)!;
+  };
+  for (const [name, n] of Object.entries(p.ability_uses ?? {})) { const x = get(name); if (x) x.casts += n; }
+  for (const [name, n] of Object.entries(p.hero_hits ?? {})) { const x = get(name); if (x) x.hits += n; }
+  for (const [name, targets] of Object.entries(p.ability_targets ?? {})) {
+    const x = get(name);
+    if (x) for (const [hero, n] of Object.entries(targets)) if (enemyHeroNames.has(hero)) x.targeted += n;
+  }
+  const ids = [...by.keys()].sort((a, b) => a - b);
+  return {
+    castAbilityIds: ids,
+    castEnemyHits: ids.map((id) => by.get(id)!.hits),
+    castTargeted: ids.map((id) => by.get(id)!.targeted),
+    castCount: ids.map((id) => by.get(id)!.casts),
+    castAvgLevel: ids.map((id) => avgLevel(skills.filter((s) => s.abilityId === id).map((s) => s.time), durationS)),
+  };
+}
+
+export function avgLevel(times: number[], end: number) {
+  if (!times.length) return 0;
+  const t1 = Math.min(...times);
+  if (end <= t1) return times.length;
+  return Math.round(times.reduce((sum, t) => sum + Math.max(0, end - t), 0) / (end - t1) * 100) / 100;
+}
+
 export type LaneOutcomeEnum = 'TIE' | 'RADIANT_VICTORY' | 'RADIANT_STOMP' | 'DIRE_VICTORY' | 'DIRE_STOMP';
 export type LaneEnum = 'SAFE_LANE' | 'MID_LANE' | 'OFF_LANE' | 'JUNGLE' | 'ROAMING' | 'UNKNOWN';
 

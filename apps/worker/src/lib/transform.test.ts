@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { laneOutcomeFor, leaverCode, positionNumber, stratzMatchToRows, toSlot, type StratzMatch, type StratzPlayer } from './transform.ts';
+import { avgLevel, odCastStats, laneOutcomeFor, leaverCode, positionNumber, stratzMatchToRows, toSlot, type StratzMatch, type StratzPlayer } from './transform.ts';
 
 const player = (slot: number, extra: Partial<StratzPlayer> = {}): StratzPlayer => ({
   playerSlot: slot, heroId: 10 + slot, isRadiant: slot < 128, isVictory: slot >= 128,
@@ -89,5 +89,23 @@ describe('combatStats', () => {
       abilityDmgIds: [5466], abilityDmgHits: [40], abilityDmg: [5600], itemDmgIds: [1], killTimes: [300, 900],
     });
     expect(combatStats(null)).toMatchObject({ heroDamage: null, abilityDmgIds: null, killTimes: null });
+  });
+});
+
+describe('castStats', () => {
+  it('weights an ability level by how long it was held', () => {
+    expect(avgLevel([0, 100], 200)).toBe(1.5);
+    expect(avgLevel([], 200)).toBe(0);
+    expect(avgLevel([300], 200)).toBe(1);
+  });
+  it('counts hero hits, casts at enemy heroes and all casts per known ability', () => {
+    const p = {
+      ability_uses: { lion_impale: 4, lion_voodoo: 2, ability_lamp_use: 3 },
+      hero_hits: { null: 70, lion_impale: 6 },
+      ability_targets: { lion_voodoo: { npc_dota_hero_axe: 1, npc_dota_hero_sven: 1 } },
+    };
+    const ids = new Map([['lion_impale', 7], ['lion_voodoo', 8]]);
+    const r = odCastStats(p, new Set(['npc_dota_hero_axe']), ids, [{ abilityId: 8, time: 100 }], 300);
+    expect(r).toEqual({ castAbilityIds: [7, 8], castEnemyHits: [6, 0], castTargeted: [0, 1], castCount: [4, 2], castAvgLevel: [0, 1] });
   });
 });

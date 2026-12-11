@@ -1,9 +1,10 @@
-import { items, matches, matchPlayers, type Db } from '@dm/db';
+import { abilities, heroes, items, matches, matchPlayers, type Db } from '@dm/db';
 import { and, eq, sql } from 'drizzle-orm';
 import type { OpenDotaClient } from '../clients/opendota.ts';
 import { discoveryReserve, msUntilQuotaReset } from '../lib/opendotaBudget.ts';
 import { backfillWindowsLeft, BACKFILL_KEY, type BackfillState } from './backfill.ts';
 import { HttpError } from '../lib/rateLimit.ts';
+import { odCastStats, type OdCastPlayer } from '../lib/transform.ts';
 import { getState, mergeState } from '../lib/state.ts';
 import type { LoopResult } from './runner.ts';
 
@@ -24,7 +25,9 @@ interface State {
   /** One-off catch-up (job od-catchup): lookups left that may go past the daily cap, unpaced. */
   catchupLeft?: number;
 }
-interface OdMatch { players?: { hero_id: number; purchase_log?: { time: number; key: string }[] | null; ability_upgrades_arr?: number[] | null }[] }
+interface OdMatch {
+  players?: ({ hero_id: number; isRadiant?: boolean; purchase_log?: { time: number; key: string }[] | null; ability_upgrades_arr?: number[] | null } & OdCastPlayer)[];
+}
 
 /**
  * Samples Divine+ matches (that STRATZ has parsed, so positions are known) and stores OpenDota's purchase
@@ -36,6 +39,8 @@ interface OdMatch { players?: { hero_id: number; purchase_log?: { time: number; 
  */
 export function createOdPurchases(db: Db, od: OpenDotaClient) {
   let itemIds = new Map<string, number>();
+  let abilityIds = new Map<string, number>();
+  let heroNames = new Map<number, string>();
   let itemsLoadedAt = 0;
   return async (): Promise<LoopResult> => {
     const started = Date.now();
@@ -63,17 +68,19 @@ export function createOdPurchases(db: Db, od: OpenDotaClient) {
 
     if (Date.now() - itemsLoadedAt > 3600_000) {
       itemIds = new Map((await db.select({ id: items.id, name: items.name }).from(items)).map((i) => [i.name, i.id]));
+      abilityIds = new Map((await db.select({ id: abilities.id, name: abilities.name }).from(abilities)).map((a) => [a.name, a.id]));
+      heroNames = new Map((await db.select({ id: heroes.id, name: heroes.name }).from(heroes)).map((h) => [h.id, h.name]));
       itemsLoadedAt = Date.now();
     }
-    const rows = await db.execute<{ id: string }>(sql`
-      select id from matches
+    const rows = await db.execute<{ id: string; duration_s: number }>(sql`
+      select id, duration_s from matches
       where divine_plus and is_parsed and od_checked_at is null
         and start_time between now() - ${MAX_AGE}::interval and now() - ${MIN_AGE}::interval
       order by random() limit ${BATCH}`);
     if (!rows.length) return { sleepMs: 30 * 60_000, counts: { idle: 1 } };
 
     let checked = 0, parsed = 0, unknownKeys = 0, free = 0, paid = 0;
-    for (const { id } of rows) {
+    for (const { id, duration_s: durationS } of rows) {
       const matchId = Number(id);
       const how = mode();
       if (!how) break;
@@ -91,7 +98,16 @@ export function createOdPurchases(db: Db, od: OpenDotaClient) {
       st.calls++;
       if (catchup) st.catchupLeft = await decrementCatchup(db);
       const players = (m?.players ?? []).filter((p) => p.purchase_log?.length);
+      // Casts for disabler scores (see odCastStats), with STRATZ's skill times for ability levels.
+      const skillRows = players.length ? await db.select({ heroId: matchPlayers.heroId, ids: matchPlayers.skillAbilityIds, times: matchPlayers.skillTimes })
+        .from(matchPlayers).where(eq(matchPlayers.matchId, matchId)) : [];
+      const skillsOf = (heroId: number) => {
+        const r = skillRows.find((x) => x.heroId === heroId);
+        return (r?.ids ?? []).map((abilityId, i) => ({ abilityId, time: r?.times?.[i] ?? 0 }));
+      };
       for (const p of players) {
+        const enemies = new Set((m?.players ?? []).filter((q) => q.isRadiant !== p.isRadiant).map((q) => heroNames.get(q.hero_id) ?? ''));
+        const casts = p.isRadiant == null ? {} : odCastStats(p, enemies, abilityIds, skillsOf(p.hero_id), durationS);
         const log = p.purchase_log!.filter((e) => {
           const ok = itemIds.has(e.key);
           if (!ok) unknownKeys++;
@@ -102,6 +118,7 @@ export function createOdPurchases(db: Db, od: OpenDotaClient) {
             odPurchaseItemIds: log.map((e) => itemIds.get(e.key)!), odPurchaseTimes: log.map((e) => Math.round(e.time)),
             // The skill order too: a fallback where STRATZ's is missing (a hero it doesn't know yet).
             ...(p.ability_upgrades_arr?.length ? { odSkillAbilityIds: p.ability_upgrades_arr.filter((id) => id > 0) } : {}),
+            ...casts,
           })
           .where(and(eq(matchPlayers.matchId, matchId), eq(matchPlayers.heroId, p.hero_id)));
       }

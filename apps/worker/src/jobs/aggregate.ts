@@ -1,8 +1,8 @@
 import {
-  abilities, aggCohortHero, aggCohortItem, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
+  abilities, abilityDisables, aggCohortHero, aggCohortItem, aggGroupDaily, aggGroupTotals, aggHero, aggHeroDaily, aggHeroAbilityPoints, aggHeroDisable, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
   aggHeroProfile, aggHeroSkillPath, aggHeroStartSet, aggHeroTalent, aggLaneMatchup, heroes, items, patches, type Db,
 } from '@dm/db';
-import { HERO_NOTES, isCoreItem, PROFILE, STANDARD_ORDER_POINTS } from '@dm/shared';
+import { disableHitValue, HERO_NOTES, isCoreItem, STANDARD_ORDER_POINTS, type DisableKind } from '@dm/shared';
 import { desc, eq, sql, type SQL } from 'drizzle-orm';
 import { getState, setState } from '../lib/state.ts';
 
@@ -62,8 +62,13 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
     ? `case t.hero_id ${pointsFor.map(([id, n]) => `when ${Math.trunc(id)} then ${Math.trunc(n)}`).join(' ')} else ${STANDARD_ORDER_POINTS} end`
     : String(STANDARD_ORDER_POINTS));
   const talentIds = (await db.select({ id: abilities.id }).from(abilities).where(eq(abilities.isTalent, true))).map((a) => a.id);
-  // Passive abilities (attack modifiers like Backstab or Mana Break): their damage isn't spell damage.
-  const passiveIds = (await db.select({ id: abilities.id }).from(abilities).where(sql`${abilities.info}->>'behavior' ilike '%passive%'`)).map((a) => a.id);
+  // Disable value and seconds per ability level (see PROFILE.disabler), for disabler scores.
+  const dis = (await db.select().from(abilityDisables)).map((r) => ({
+    ability_id: r.abilityId, kind: r.kind, count_by: r.countBy, ticks: r.ticks,
+    vals: r.durations.map((d, i) => disableHitValue(r.kind as DisableKind, d, r.slowPct?.[Math.min(i, r.slowPct.length - 1)])),
+    secs: r.durations.map((d) => (r.kind === 'slow' ? 0 : d)),
+  }));
+  if (!dis.length) console.warn('[aggregate] ability_disables is empty (run sync-disables): disabler scores will be 0');
 
   const built: string[] = [];
   for (const patch of list) {
@@ -99,11 +104,23 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         return res;
       };
       // Id sets as indexed temp tables: `x = any(<long array>)` scanned the list for every unnested element.
-      for (const [name, ids] of [['_core', coreIds], ['_check', checkIds], ['_talent', talentIds], ['_passive', passiveIds]] as const) {
+      for (const [name, ids] of [['_core', coreIds], ['_check', checkIds], ['_talent', talentIds]] as const) {
         await run(sql.raw(`create temp table ${name} (id int primary key) on commit drop`));
         await run(sql`insert into ${sql.raw(name)} select distinct unnest(${intArray([...ids])})`);
         await run(sql.raw(`analyze ${name}`));
       }
+
+      await run(sql`create temp table _dis (ability_id int, kind text, count_by text, ticks float8, vals float8[], secs float8[], primary key (ability_id, kind)) on commit drop`);
+      if (dis.length) {
+        await run(sql`insert into _dis select * from jsonb_to_recordset(${JSON.stringify(dis)}::jsonb)
+          as x(ability_id int, kind text, count_by text, ticks float8, vals float8[], secs float8[])`);
+      }
+      // A per-level value at a fractional level (the average level over the game), interpolated; level 0
+      // (never learned, e.g. Shard-granted) takes the mean over levels.
+      await run(sql.raw(`create or replace function pg_temp.at_level(vals float8[], l float8) returns float8 language sql immutable as $$
+        select case when coalesce(l, 0) <= 0 then (select avg(v) from unnest(vals) v)
+          else vals[floor(c)::int] * (1 - (c - floor(c))) + vals[least(floor(c)::int + 1, cardinality(vals))] * (c - floor(c)) end
+        from (select least(greatest(l, 1), cardinality(vals))::float8 as c) x $$`));
 
       await run(sql`
         create temp table _p on commit drop as
@@ -125,9 +142,8 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
           case when g.grp = any(${odGrp}) then coalesce(m.od_parsed, false) and mp.od_purchase_item_ids is not null else m.is_parsed end as has_items,
           mp.final_items || coalesce(mp.backpack, '{}') as end_items,
           mp.kills, mp.deaths, mp.assists, mp.hero_damage, mp.tower_damage, mp.stun_count, mp.stun_cs, mp.disable_cs, mp.slow_cs,
-          -- Spell damage: damage to heroes from non-passive abilities.
-          (select sum(x.d) from unnest(mp.ability_dmg_ids, mp.ability_dmg) as x(id, d) where not exists (select 1 from _passive ps where ps.id = x.id)) as ability_damage,
           (select max(x) from unnest(mp.hero_damage_per_min) x) as peak_minute_damage,
+          mp.cast_ability_ids, mp.cast_enemy_hits, mp.cast_targeted, mp.cast_count, mp.cast_avg_level,
           case mp.lane
             when 'MID_LANE' then 'mid'
             when 'SAFE_LANE' then case when mp.is_radiant then 'bot' else 'top' end
@@ -153,7 +169,7 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
       if (badDays.length) console.log(`[aggregate] ${patch}: STRATZ purchase lists broken, ignored for hero@day ${badDays.join(', ')}`);
       await run(sql`analyze _p`);
 
-      for (const t of [aggCohortHero, aggCohortItem, aggGroupTotals, aggGroupDaily, aggHero, aggHeroDaily, aggHeroDuration, aggHeroItem, aggHeroStartSet, aggHeroSkillBuild, aggHeroSkillPath, aggHeroAbilityPoints, aggHeroProfile, aggHeroTalent, aggHeroPair, aggLaneMatchup]) {
+      for (const t of [aggCohortHero, aggCohortItem, aggGroupTotals, aggGroupDaily, aggHero, aggHeroDaily, aggHeroDuration, aggHeroItem, aggHeroStartSet, aggHeroSkillBuild, aggHeroSkillPath, aggHeroAbilityPoints, aggHeroProfile, aggHeroDisable, aggHeroTalent, aggHeroPair, aggLaneMatchup]) {
         await tx.delete(t).where(eq(t.patch, patch));
       }
 
@@ -307,17 +323,48 @@ export async function aggregate(db: Db, patchesToBuild?: string[]): Promise<stri
         from _p a join _p b on b.match_id = a.match_id and b.grp = a.grp and b.slot <> a.slot
         group by 1, 2, 3, 4, 5`);
 
-      // Role profiles: combat stat sums per hero and position (games that have them).
+      // Role profiles (see PROFILE in @dm/shared). Disables: applications of each disabling ability on
+      // enemy heroes per game, counted as its count_by says (damage hits at most 5 per cast).
       await run(sql`
-        insert into agg_hero_profile (patch, grp, hero_id, position, games, minutes, kills, deaths, assists,
-          hero_damage, tower_damage, ability_damage, spell_burst, stun_s, short_stun_s, disable_s, slow_s)
-        select ${patch}, grp, hero_id, pos, count(*), sum(duration_s) / 60.0, sum(kills), sum(deaths), sum(assists),
-          sum(hero_damage), sum(coalesce(tower_damage, 0)), sum(coalesce(ability_damage, 0)),
-          coalesce(sum(coalesce(peak_minute_damage, 0) * coalesce(ability_damage, 0)::float8 / hero_damage) filter (where hero_damage > 0), 0),
-          sum(coalesce(stun_cs, 0)) / 100.0,
-          coalesce(sum(stun_cs) filter (where stun_count > 0 and stun_cs::float8 / stun_count < ${PROFILE.disabler.shortStunS * 100}), 0) / 100.0,
-          sum(coalesce(disable_cs, 0)) / 100.0, sum(coalesce(slow_cs, 0)) / 100.0
-        from _p p ${POS} where p.hero_damage is not null
+        create temp table _pd on commit drop as
+        select p.grp, p.match_id, p.slot, p.hero_id, p.position, d.ability_id, d.kind, a.apps,
+          a.apps * pg_temp.at_level(d.vals, x.l) as value, a.apps * pg_temp.at_level(d.secs, x.l) as secs
+        from _p p
+        cross join lateral unnest(p.cast_ability_ids, p.cast_enemy_hits, p.cast_targeted, p.cast_count, p.cast_avg_level) as x(id, h, tg, n, l)
+        join _dis d on d.ability_id = x.id
+        cross join lateral (select case d.count_by
+          when 'target' then x.tg::float8
+          when 'cast' then x.n::float8
+          else case when x.n > 0 then least(x.h / d.ticks, x.n * 5.0) else x.h / d.ticks end end as apps) a
+        where p.cast_ability_ids is not null and a.apps > 0`);
+      await run(sql`
+        insert into agg_hero_disable (patch, grp, hero_id, position, ability_id, kind, hits, seconds, value)
+        select ${patch}, grp, hero_id, pos, ability_id, kind, round(sum(apps)), sum(secs), sum(value)
+        from _pd p ${POS}
+        group by 1, 2, 3, 4, 5, 6`);
+      // Damage relative to the median player in games of the same length (5-minute buckets).
+      await run(sql`
+        create temp table _ref on commit drop as
+        select grp, duration_s / 300 as bucket,
+          percentile_cont(0.5) within group (order by peak_minute_damage) as peak_med,
+          percentile_cont(0.5) within group (order by hero_damage * 60.0 / duration_s) as dpm_med
+        from _p where hero_damage is not null and peak_minute_damage is not null
+        group by 1, 2`);
+      await run(sql`
+        insert into agg_hero_profile (patch, grp, hero_id, position, games, minutes, cast_games, cast_minutes, kills, deaths, assists,
+          hero_damage, tower_damage, peak_idx, dpm_idx, disable_value, hard_disable_s)
+        with d as (select grp, match_id, slot, sum(value) as value, sum(secs) as secs from _pd group by 1, 2, 3)
+        select ${patch}, p.grp, p.hero_id, pos, count(*), sum(p.duration_s) / 60.0,
+          count(*) filter (where p.cast_ability_ids is not null), coalesce(sum(p.duration_s) filter (where p.cast_ability_ids is not null), 0) / 60.0,
+          sum(p.kills), sum(p.deaths), sum(p.assists), sum(p.hero_damage), sum(coalesce(p.tower_damage, 0)),
+          coalesce(sum(coalesce(p.peak_minute_damage, 0) / nullif(r.peak_med, 0)), 0),
+          coalesce(sum(p.hero_damage * 60.0 / p.duration_s / nullif(r.dpm_med, 0)), 0),
+          coalesce(sum(d.value), 0), coalesce(sum(d.secs), 0)
+        from _p p
+        left join _ref r on r.grp = p.grp and r.bucket = p.duration_s / 300
+        left join d on d.grp = p.grp and d.match_id = p.match_id and d.slot = p.slot
+        ${POS}
+        where p.hero_damage is not null
         group by 1, 2, 3, 4`);
 
       // Big names vs the rest of Divine+ (parsed games only, so both cohorts have purchase data).

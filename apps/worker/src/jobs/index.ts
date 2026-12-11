@@ -8,6 +8,7 @@ import { prune } from './prune.ts';
 import { syncBigNames } from './syncBigNames.ts';
 import { planBackfill } from '../loops/backfill.ts';
 import { syncConstants } from './syncConstants.ts';
+import { syncDisables } from './syncDisables.ts';
 import { watchdog } from './watchdog.ts';
 import { writeGuides } from '../writer/writeGuides.ts';
 import { renderInfographics } from './renderInfographics.ts';
@@ -35,11 +36,16 @@ export const jobs: JobDef[] = [
     run: async (db, ctx) => {
       const res = await patchWatch(db);
       // New patch → refresh hero/item/ability data (dotaconstants lags a little; the 6-hourly sync catches up).
-      if (res.newPatches.length) await ctx.trigger('sync-constants');
+      if (res.newPatches.length) {
+        await ctx.trigger('sync-constants');
+        await ctx.trigger('sync-disables');
+      }
       return res;
     },
   },
   { name: 'sync-constants', cron: '0 */6 * * *', run: (db) => syncConstants(db) },
+  // Disable kinds and durations per ability (Valve datafeed), for disabler scores.
+  { name: 'sync-disables', cron: '15 4 * * *', run: (db) => syncDisables(db) },
   { name: 'sync-big-names', cron: '5 5 * * *', run: (db, ctx) => syncBigNames(db, ctx.services.opendota) },
   { name: 'leaderboard-sync', cron: '*/30 * * * *', run: (db, ctx) => leaderboardSync(db, ctx.services.opendota) },
   {

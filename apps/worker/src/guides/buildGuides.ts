@@ -1,5 +1,5 @@
 import {
-  aggGroupTotals, aggHero, aggHeroAbilityPoints, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
+  aggGroupTotals, aggHero, aggHeroAbilityPoints, aggHeroDisable, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
   aggHeroProfile, aggHeroSkillPath, aggHeroStartSet, aggHeroTalent, aggLaneMatchup, guides, heroAbilities, type Db,
 } from '@dm/db';
 import { GUIDE_THRESHOLDS, lowSampleThreshold, RANK_GROUPS, type RankGroup } from '@dm/shared';
@@ -23,8 +23,9 @@ function groupRows<T extends { grp: string; heroId: number; position: number }>(
 }
 
 export async function buildGuides(db: Db, patch: string) {
-  const [profileRows, totals, heroRows, durations, itemRows, startSets, builds, paths, points, talents, pairRows, laneRows, tiers] = await Promise.all([
+  const [profileRows, disableRows, totals, heroRows, durations, itemRows, startSets, builds, paths, points, talents, pairRows, laneRows, tiers] = await Promise.all([
     db.select().from(aggHeroProfile).where(eq(aggHeroProfile.patch, patch)),
+    db.select().from(aggHeroDisable).where(eq(aggHeroDisable.patch, patch)),
     db.select().from(aggGroupTotals).where(eq(aggGroupTotals.patch, patch)),
     db.select().from(aggHero).where(eq(aggHero.patch, patch)),
     db.select().from(aggHeroDuration).where(eq(aggHeroDuration.patch, patch)),
@@ -39,7 +40,7 @@ export async function buildGuides(db: Db, patch: string) {
     db.select({ heroId: heroAbilities.heroId, abilityId: heroAbilities.abilityId, tier: heroAbilities.talentTier }).from(heroAbilities).where(eq(heroAbilities.kind, 'talent')),
   ]);
 
-  const profiles = computeProfiles(profileRows);
+  const profiles = computeProfiles(profileRows, disableRows);
   const hero = new Map(heroRows.map((r) => [keyOf(r.grp, r.heroId, r.position), r]));
   const byDur = groupRows(durations);
   const byItem = groupRows(itemRows);

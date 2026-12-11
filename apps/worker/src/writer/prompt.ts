@@ -90,8 +90,8 @@ export function buildUserPrompt(g: GuideData, ctx: WriterContext): string {
   // e.g. Reverse Polarity; see PROFILE in @dm/shared).
   if (g.profile && PROFILE_IN_PROMPT) {
     const p = g.profile;
-    L.push(`ROLE PROFILE (rank 0–100 among heroes in this role, from match stats): nuker ${p.nuker}, disabler ${p.disabler}, carry ${p.carry}` +
-      ` — per 10 min: ${Math.round(p.stats.abilityDamagePer10)} spell damage, ${p.stats.stunSPer10.toFixed(1)}s stuns, ${p.stats.disableSPer10.toFixed(1)}s other disables, ${Math.round(p.stats.towerDamagePer10)} building damage`);
+    L.push(`ROLE PROFILE (rank 0–100 among all heroes, from match stats): nuker ${p.nuker}${p.disabler == null ? '' : `, disabler ${p.disabler}`}, carry ${p.carry}` +
+      ` — per 10 min: ${p.stats.hardDisableSPer10.toFixed(1)}s disables on heroes, ${Math.round(p.stats.towerDamagePer10)} building damage`);
   }
 
   L.push('', 'ABILITIES (hero order)');

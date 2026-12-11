@@ -35,6 +35,28 @@ export const abilities = pgTable('abilities', {
   updatedAt: updatedAt(),
 });
 
+/**
+ * What each ability does to the enemy heroes it hits (from Valve's ability data, see
+ * apps/worker/src/lib/disables.ts): kind and duration per ability level; slows also the movement slow.
+ * Keyed by Valve's ability id (the ids STRATZ uses).
+ */
+export const abilityDisables = pgTable('ability_disables', {
+  abilityId: integer().notNull(),
+  kind: text().notNull(),
+  abilityName: text().notNull(),
+  durations: real().array().notNull(),
+  slowPct: real().array(),
+  /**
+   * How applications are counted from a game's cast data: 'target' = casts aimed at an enemy hero
+   * (unit-target only), 'damage' = damage hits on enemy heroes / ticks (area and passive disables),
+   * 'cast' = one per cast (area disables that deal no damage, e.g. Chronosphere).
+   */
+  countBy: text().notNull().default('damage'),
+  /** Damage instances per application (damage-over-time disables), to turn damage hits into applications. */
+  ticks: real().notNull().default(1),
+  updatedAt: updatedAt(),
+}, (t) => [primaryKey({ columns: [t.abilityId, t.kind] })]);
+
 /** Which abilities and talents belong to which hero. Talents can be shared by several heroes. */
 export const heroAbilities = pgTable('hero_abilities', {
   heroId: smallint().notNull().references(() => heroes.id),
@@ -235,6 +257,16 @@ export const matchPlayers = pgTable('match_players', {
   itemDmg: integer().array(),
   /** Game time (s) of each hero kill. */
   killTimes: integer().array(),
+  /**
+   * From OpenDota's replay parse (sampled matches only; see odCastStats in the worker's transform), per
+   * ability: id, damage hits on heroes, casts aimed at an enemy hero, all casts, and the ability's
+   * average level over the game from its first point on (0 = not learned, e.g. Shard-granted).
+   */
+  castAbilityIds: integer().array(),
+  castEnemyHits: integer().array(),
+  castTargeted: integer().array(),
+  castCount: integer().array(),
+  castAvgLevel: real().array(),
 }, (t) => [
   primaryKey({ columns: [t.matchId, t.slot] }),
   index().on(t.heroId),
@@ -383,22 +415,34 @@ export const aggHeroSkillPath = pgTable('agg_hero_skill_path', {
 /** Sums of STRATZ combat stats per hero and position (games with them only), for role profiles. */
 export const aggHeroProfile = pgTable('agg_hero_profile', {
   ...aggKey,
+  /** Games with combat stats; castGames: of those, games with a cast report (disables). */
   games: integer().notNull(),
   minutes: doublePrecision().notNull(),
+  castGames: integer().notNull(),
+  castMinutes: doublePrecision().notNull(),
   kills: integer().notNull(),
   deaths: integer().notNull(),
   assists: integer().notNull(),
   heroDamage: doublePrecision().notNull(),
   towerDamage: doublePrecision().notNull(),
-  abilityDamage: doublePrecision().notNull(),
-  /** Damage from active (non-passive) abilities. Sum over games of: best minute of hero damage × share of the game's hero damage from those. */
-  spellBurst: doublePrecision().notNull(),
-  stunS: doublePrecision().notNull(),
-  /** Stun seconds from games whose stuns averaged under PROFILE.disabler.shortStunS (part of stunS). */
-  shortStunS: doublePrecision().notNull(),
-  disableS: doublePrecision().notNull(),
-  slowS: doublePrecision().notNull(),
+  /** Sums over games of: best minute of hero damage / the median best minute in games of the same length (5-min buckets). */
+  peakIdx: doublePrecision().notNull(),
+  /** The same for hero damage per minute. */
+  dpmIdx: doublePrecision().notNull(),
+  /** Σ enemy-hero hits × kind weight × duration^1.5 (PROFILE.disabler), and seconds of non-slow disables. */
+  disableValue: doublePrecision().notNull(),
+  hardDisableS: doublePrecision().notNull(),
 }, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position] })]);
+
+/** Disable value per hero, position and ability (which abilities make a hero's disabler score). */
+export const aggHeroDisable = pgTable('agg_hero_disable', {
+  ...aggKey,
+  abilityId: integer().notNull(),
+  kind: text().notNull(),
+  hits: integer().notNull(),
+  seconds: doublePrecision().notNull(),
+  value: doublePrecision().notNull(),
+}, (t) => [primaryKey({ columns: [t.patch, t.grp, t.heroId, t.position, t.abilityId, t.kind] })]);
 
 /** Average points in each ability at hero level 12 (shows which ability is maxed first). */
 export const aggHeroAbilityPoints = pgTable('agg_hero_ability_points', {

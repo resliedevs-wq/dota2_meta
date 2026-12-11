@@ -77,7 +77,7 @@ export default async function HeroPage({ params, searchParams }: Props) {
             <Tile label="Games" value={g.games.toLocaleString('en')} hint={guide!.lowSample ? 'Small sample' : undefined} />
           </section>
 
-          {g.profile && <ProfileSection p={g.profile} pos={g.position} />}
+          {SHOW_PROFILE && g.profile && <ProfileSection p={g.profile} abilities={abilities} />}
 
           {written ? (
             <Writeup w={written.writeup} infographic={{ href: `/heroes/${slug}/infographic?grp=${grp}&pos=${pos}`, filename: `${slug}-${positionLabel(pos).toLowerCase().replace(/[^a-z]+/g, '-')}-${grp}.png` }}
@@ -215,24 +215,29 @@ function ItemRow({ it, items }: { it: GuideItem; items: ItemsById }) {
   );
 }
 
-function ProfileSection({ p, pos }: { p: GuideProfile; pos: number }) {
+/** Role profile scores stay hidden until they've been reviewed (scoring v2). */
+const SHOW_PROFILE = false;
+
+function ProfileSection({ p, abilities }: { p: GuideProfile; abilities: AbilitiesById }) {
   const n = (x: number) => Math.round(x).toLocaleString('en');
   const s1 = (x: number) => x.toFixed(1);
+  const x = (v: number) => `${v.toFixed(2)}×`;
+  const top = p.stats.topDisables.map((d) => `${abilities.get(d.abilityId)?.name ?? d.abilityId} ${pct(d.share, 0)}`).join(' · ');
   const rows = [
-    { label: 'Nuker', score: p.nuker, detail: `${n(p.stats.abilityDamagePer10)} spell damage per 10 min · best minute ~${n(p.stats.spellBurst)} spell damage` },
-    { label: 'Disabler', score: p.disabler, detail: `per 10 min: ${s1(p.stats.stunSPer10)}s stuns · ${s1(p.stats.disableSPer10)}s other disables · ${s1(p.stats.slowSPer10)}s slows` },
+    { label: 'Nuker', score: p.nuker, detail: `damage to heroes vs the median player: best minute ${x(p.stats.peakMinuteIdx)} · per minute ${x(p.stats.perMinuteIdx)}` },
+    { label: 'Disabler', score: p.disabler, detail: p.disabler == null ? 'not enough games with cast data yet' : `${s1(p.stats.hardDisableSPer10)}s of disables on heroes per 10 min${top ? ` · ${top}` : ''}` },
     { label: 'Carry', score: p.carry, detail: `KDA ${s1(p.stats.kda)} · per 10 min: ${n(p.stats.heroDamagePer10)} hero damage · ${n(p.stats.towerDamagePer10)} building damage` },
   ];
   return (
-    <Section title="Role profile" note={`Score 0–100 = rank among ${p.compared} heroes ${pos === 0 ? 'across all roles' : `played as ${positionLabel(pos).toLowerCase()}`} · from ${n(p.games)} games`}>
+    <Section title="Role profile" note={`Score 0–100 = rank among ${p.compared} heroes (all roles) · from ${n(p.games)} games`}>
       <div className="grid gap-3 sm:grid-cols-3">
         {rows.map((r) => (
           <div key={r.label} className="rounded-lg border border-line bg-panel p-4">
             <div className="flex items-baseline justify-between">
               <span className="font-semibold">{r.label}</span>
-              <span className="text-2xl font-bold tabular-nums">{r.score}</span>
+              <span className="text-2xl font-bold tabular-nums">{r.score ?? '–'}</span>
             </div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded bg-panel-2"><div className="h-full rounded bg-accent" style={{ width: `${r.score}%` }} /></div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded bg-panel-2"><div className="h-full rounded bg-accent" style={{ width: `${r.score ?? 0}%` }} /></div>
             <div className="mt-2 text-xs text-muted">{r.detail}</div>
           </div>
         ))}
