@@ -1,4 +1,4 @@
-import { RANK_GROUPS, type RankGroup } from '@dm/shared';
+import { RANK_GROUPS, SHOWN_RANK_GROUPS, type RankGroup } from '@dm/shared';
 
 export const POSITIONS = [
   { id: 0, short: 'All', label: 'All positions' },
@@ -12,7 +12,7 @@ export const POSITIONS = [
 export const positionLabel = (p: number) => POSITIONS.find((x) => x.id === p)?.label ?? 'Unknown role';
 
 export function parseGroup(v: string | string[] | undefined): RankGroup {
-  return RANK_GROUPS.some((g) => g.id === v) ? (v as RankGroup) : 'divine_plus';
+  return SHOWN_RANK_GROUPS.some((g) => g.id === v) ? (v as RankGroup) : 'divine_plus';
 }
 export function parsePosition(v: string | string[] | undefined): number {
   const n = Number(v);

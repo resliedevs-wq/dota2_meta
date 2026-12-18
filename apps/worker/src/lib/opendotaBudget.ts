@@ -12,3 +12,13 @@ export function msUntilQuotaReset() {
   const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 2);
   return next - now.getTime();
 }
+
+/**
+ * Free OpenDota calls per day for leaderboard rank lookups (OPENDOTA_DAILY_BUDGET; default 800).
+ * 0 turns the lookups off and leaves their calls to the purchase-log sample.
+ */
+export function leaderboardBudget(env: Record<string, string | undefined> = process.env) {
+  const raw = env.OPENDOTA_DAILY_BUDGET?.trim();
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : 800;
+}

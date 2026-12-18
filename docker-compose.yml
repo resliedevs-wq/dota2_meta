@@ -84,6 +84,7 @@ services:
       BACKUP_AT: ${BACKUP_AT:-03:20}
       KEEP_DAILY: ${KEEP_DAILY:-7}
       KEEP_WEEKLY: ${KEEP_WEEKLY:-4}
+      SITE_KEEP: ${SITE_KEEP:-3}
     volumes: ["./ops/backup.sh:/backup.sh:ro", "./backups:/backups"]
     entrypoint: ["bash", "/backup.sh"]
 

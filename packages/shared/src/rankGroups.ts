@@ -20,6 +20,11 @@ export const RANK_GROUPS: { id: RankGroup; label: string; description: string }[
   { id: 'divine_plus', label: 'Divine+', description: 'Match average rank Divine 1 or higher' },
   { id: 'top1000', label: 'Top 1000', description: 'At least 5 of 10 players in the EU leaderboard top 1000' },
 ];
+/**
+ * Groups the site shows and builds guides for. Top 1000 is hidden: too few players' EU leaderboard
+ * ranks are known (OpenDota rarely has them), so almost no match qualifies. Still aggregated.
+ */
+export const SHOWN_RANK_GROUPS = RANK_GROUPS.filter((g) => g.id !== 'top1000');
 
 export interface MatchRankInfo {
   /** Match rank tier, e.g. 75 = Divine 5, 80 = Immortal. Null when unknown. */

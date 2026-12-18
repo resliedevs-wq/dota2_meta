@@ -2,7 +2,7 @@ import {
   aggGroupTotals, aggHero, aggHeroAbilityPoints, aggHeroDisable, aggHeroDuration, aggHeroItem, aggHeroPair, aggHeroSkillBuild,
   aggHeroProfile, aggHeroSkillPath, aggHeroStartSet, aggHeroTalent, aggLaneMatchup, guides, heroAbilities, type Db,
 } from '@dm/db';
-import { GUIDE_THRESHOLDS, lowSampleThreshold, ROLE_PROFILES_ENABLED, RANK_GROUPS, type RankGroup } from '@dm/shared';
+import { GUIDE_THRESHOLDS, lowSampleThreshold, ROLE_PROFILES_ENABLED, SHOWN_RANK_GROUPS, type RankGroup } from '@dm/shared';
 import { eq } from 'drizzle-orm';
 import { buildGuide, type GuideInput, type HeroRow } from './buildGuide.ts';
 import { computeProfiles } from './profiles.ts';
@@ -59,7 +59,7 @@ export async function buildGuides(db: Db, patch: string) {
   for (const t of tiers) if (t.tier) tiersByHero.set(t.heroId, [...(tiersByHero.get(t.heroId) ?? []), { abilityId: t.abilityId, tier: t.tier }]);
 
   const out: (typeof guides.$inferInsert)[] = [];
-  for (const { id: grp } of RANK_GROUPS) {
+  for (const { id: grp } of SHOWN_RANK_GROUPS) {
     const th = GUIDE_THRESHOLDS[grp as RankGroup];
     const groupMatches = totals.find((t) => t.grp === grp)?.matches ?? 0;
     const lowSample = lowSampleThreshold(grp as RankGroup, groupMatches);
